@@ -416,7 +416,7 @@ const state = {
   boost:2.5, gate:.003, rms:0,
   loopA:null, loopB:null, loopOn:false,
   consumedMic:new Set(), waitSatisfied:new Set(),
-  calibrating:false, ended:false, editHands:false, handOverrides:new Map(), songKey:''
+  calibrating:false, ended:false, editHands:false, handOverrides:new Map(), songKey:'', trackNames:new Map()
 };
 function isNoteHeard(midi) {
   return state.touchHeldSet.has(midi) || state.micHeardSet.has(midi);
@@ -472,7 +472,7 @@ function parseMidiBuffer(buf) {
     else { smpte = false; ppq = 480; }
   } else if (!division) ppq = 480;
 
-  const tempoEvents = [], signatures = [], events = [], trackEnds = [];
+  const tempoEvents = [], signatures = [], events = [], trackEnds = [], trackNames = new Map();
   let track = 0, order = 0, skippedDrums = 0, truncated = false;
   while (track < numTracks && pos + 8 <= total) {
     limit = total;
@@ -501,6 +501,10 @@ function parseMidiBuffer(buf) {
           } else if (meta === 0x58 && n >= 2) {
             const numerator = dv.getUint8(pos), denominator = Math.pow(2, dv.getUint8(pos+1));
             if (numerator > 0 && denominator >= 1 && denominator <= 64) signatures.push({tick, numerator, denominator, order:order++});
+          } else if (meta === 0x03 && n > 0 && !trackNames.has(track)) {
+            let tn = '';
+            for (let i = 0; i < n; i++) tn += String.fromCharCode(dv.getUint8(pos + i));
+            trackNames.set(track, tn.trim());
           }
           skip(n);
           if (meta === 0x2f) break;
@@ -591,6 +595,7 @@ function parseMidiBuffer(buf) {
   notes.bpm=60000000/tempos[0].usPerBeat;
   notes.skippedDrums=skippedDrums;
   notes.truncated=truncated;
+  notes.trackNames=trackNames;
   return notes;
 }
 
@@ -1572,7 +1577,8 @@ function assignHands() {
   const tracks=new Set(),channels=new Set();
   for(const n of state.sourceNotes){tracks.add(n.track);channels.add(n.channel||0);}
   const byChannel=tracks.size<=1&&channels.size>1;
-  trackSplitAvailable=tracks.size>1||byChannel;
+  const hasNamedTracks=!byChannel&&Array.from(tracks).some(t=>/^(left|right)\s*hand$|^(lh|rh)$/i.test(state.trackNames.get(t)||''));
+  trackSplitAvailable=tracks.size>1||byChannel||hasNamedTracks;
   trackHands.clear();
   if(trackSplitAvailable) {
     const stats=new Map();
@@ -1584,7 +1590,12 @@ function assignHands() {
     }
     let lowest=null,lowestAvg=Infinity;
     for(const [k,s] of stats){const avg=s.sum/s.count;if(avg<lowestAvg){lowestAvg=avg;lowest=k;}}
-    for(const k of stats.keys())trackHands.set(k,k===lowest?'lh':'rh');
+    for(const k of stats.keys()) {
+      const tn=!byChannel?(state.trackNames.get(k)||''):'';
+      if(/^left\s*hand$|^lh$/i.test(tn))trackHands.set(k,'lh');
+      else if(/^right\s*hand$|^rh$/i.test(tn))trackHands.set(k,'rh');
+      else trackHands.set(k,k===lowest?'lh':'rh');
+    }
   }
   for(const n of state.notes) {
     const k=byChannel?(n.channel||0):n.track;
@@ -1604,6 +1615,8 @@ function loadNotes(notes,title='Demo Waltz') {
   setPlaying(false);
   state.sourceNotes=playable.map(n=>({...n}));
   state.timing=notes.timing||defaultTiming(120,4,4);
+  state.trackNames=notes.trackNames||new Map();
+  if(Array.from(state.trackNames.values()).some(v=>/^(left|right)\s*hand$/i.test(v)))state.splitByTrack=true;
   state.title=title;
   state.omittedNotes=notes.length-playable.length;
   state.songKey=computeSongKey(title,state.sourceNotes);

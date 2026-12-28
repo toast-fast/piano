@@ -253,6 +253,7 @@
       <div class="stage-status">
         <div id="trimBadge" class="badge" hidden></div>
         <div id="loopBadge" class="badge" hidden></div>
+        <div id="editHandsBadge" class="badge" hidden>Edit Hands · Tap any note to flip LH / RH · Drag to scroll</div>
       </div>
       <div id="waitBanner" class="wait-banner" role="status" hidden>
         <span id="waitText">Play highlighted note(s)</span>
@@ -357,6 +358,14 @@
           <p class="help" id="splitHelp">Notes below the split point belong to the left hand.</p>
         </div>
         <div class="setting">
+          <button id="btnEditHands" class="toggle" type="button" role="switch" aria-checked="false"><span>Edit Hands (Tap Notes)</span><span class="switch"></span></button>
+          <p class="help">Tap any falling note bar to flip it between LH and RH. Drag up/down on the notes to scroll. Edits auto-save for this song.</p>
+        </div>
+        <div class="setting grid2">
+          <button id="btnExportMidi" type="button">Export Fixed MIDI</button>
+          <button id="btnResetHands" type="button">Reset Hand Edits</button>
+        </div>
+        <div class="setting">
           <button id="btnMetro" class="toggle" type="button" role="switch" aria-checked="false"><span>Metronome <span id="bpmVal" class="value"></span></span><span class="switch"></span></button>
         </div>
         <div class="setting">
@@ -405,7 +414,7 @@ const state = {
   boost:2.5, gate:.003, rms:0,
   loopA:null, loopB:null, loopOn:false,
   consumedMic:new Set(), waitSatisfied:new Set(),
-  calibrating:false, ended:false
+  calibrating:false, ended:false, editHands:false, handOverrides:new Map(), songKey:''
 };
 function isNoteHeard(midi) {
   return state.touchHeldSet.has(midi) || state.micHeardSet.has(midi);
@@ -1427,6 +1436,7 @@ function firstVisibleNote(time) {
   while(lo<hi){const mid=(lo+hi)>>1;if(state.notes[mid].time<threshold)lo=mid+1;else hi=mid;}
   return lo;
 }
+const renderedBars=[];
 function drawFalling() {
   if(!ctx2d)return;
   const w=stageW,h=stageH,lookAhead=state.leadInSec,pxPerSec=(h-2)/lookAhead;
@@ -1460,6 +1470,7 @@ function drawFalling() {
     }
   }
 
+  renderedBars.length=0;
   for(let i=firstVisibleNote(state.currentTime);i<state.notes.length;i++) {
     const n=state.notes[i],dt=n.time-state.currentTime;
     if(dt>lookAhead)break;
@@ -1472,6 +1483,7 @@ function drawFalling() {
     const yTop=yBottom-barH;
     const x=g.leftPct/100*w+2;
     const barW=Math.max(5,g.widthPct/100*w-4);
+    renderedBars.push({note:n,x,yTop,barW,barH});
     ctx2d.globalAlpha=mode==='mute'?.25:(state.triggeredNoteIds.has(n.id)&&dt<0?.55:1);
     if(waiting){ctx2d.shadowColor='#fbbf24';ctx2d.shadowBlur=20;}
     else if(dt<=0&&dt+n.duration>=0){ctx2d.shadowColor=n.hand==='rh'?'#10b981':'#3b82f6';ctx2d.shadowBlur=10;}
@@ -1481,6 +1493,10 @@ function drawFalling() {
     ctx2d.shadowBlur=0;
     ctx2d.strokeStyle=waiting?'#fff3c4':'rgba(255,255,255,.28)';
     ctx2d.lineWidth=waiting?2:1;ctx2d.stroke();
+    if(state.editHands&&state.handOverrides.has(n.id)) {
+      ctx2d.fillStyle='#ffffff';
+      ctx2d.beginPath();ctx2d.arc(x+barW-5,yTop+5,2.6,0,Math.PI*2);ctx2d.fill();
+    }
     if(state.labels&&barW>=13) {
       const labelY=Math.min(h-10,yBottom-7);
       if(labelY>=yTop+10) {
@@ -1570,7 +1586,8 @@ function assignHands() {
   }
   for(const n of state.notes) {
     const k=byChannel?(n.channel||0):n.track;
-    n.hand=state.splitByTrack&&trackSplitAvailable?trackHands.get(k):(n.midi<state.splitMidi?'lh':'rh');
+    const base=state.splitByTrack&&trackSplitAvailable?trackHands.get(k):(n.midi<state.splitMidi?'lh':'rh');
+    n.hand=state.handOverrides.get(n.id)||base;
   }
   clearWaiting();
   $('splitHelp').textContent=state.splitByTrack
@@ -1587,6 +1604,8 @@ function loadNotes(notes,title='Demo Waltz') {
   state.timing=notes.timing||defaultTiming(120,4,4);
   state.title=title;
   state.omittedNotes=notes.length-playable.length;
+  state.songKey=computeSongKey(title,state.sourceNotes);
+  restoreHandOverrides(state.songKey);
   clearLoop();
   normalizeSong();
 }
@@ -1967,6 +1986,9 @@ function syncSettings() {
   $('splitSlider').disabled=state.splitByTrack&&trackSplitAvailable;
   setSwitch('btnSilent',state.silent);setSwitch('btnDucking',state.ducking);
   setSwitch('btnMetro',state.metronome);setSwitch('btnLabels',state.labels);
+  setSwitch('btnEditHands',state.editHands);
+  $('editHandsBadge').hidden=!state.editHands;
+  $('btnResetHands').disabled=state.handOverrides.size===0;
   $('kbWrap').classList.toggle('hide-labels',!state.labels);
   $('bpmVal').textContent='· '+Math.round(currentBpm()*state.tempo)+' BPM';
 }
@@ -2031,6 +2053,172 @@ $('btnCloseSettings').onclick=closeSettings;
 $('drawerBackdrop').onclick=closeSettings;
 $('btnSkip').onclick=skipWaitingNote;
 $('btnCalibrate').onclick=startCalibration;
+$('btnEditHands').onclick=()=>{
+  state.editHands=!state.editHands;
+  if(state.editHands&&state.playing)setPlaying(false);
+  syncSettings();drawFalling();
+  showToast(state.editHands?'Edit Hands ON — tap any falling note to flip LH / RH':'Edit Hands OFF');
+};
+$('btnResetHands').onclick=()=>{
+  if(!state.handOverrides.size)return;
+  state.handOverrides.clear();
+  saveHandOverrides();
+  assignHands();syncSettings();drawFalling();syncKeyHighlights();
+  showToast('Hand edits reset to automatic split');
+};
+$('btnExportMidi').onclick=exportFixedMidi;
+
+function computeSongKey(title,notes) {
+  const first=notes[0],last=notes[notes.length-1];
+  return 'piano-hands-v1:'+title+':'+notes.length+':'+(first?first.midi:0)+':'+(last?last.midi:0);
+}
+function saveHandOverrides() {
+  if(!state.songKey)return;
+  try {
+    if(!state.handOverrides.size)localStorage.removeItem(state.songKey);
+    else localStorage.setItem(state.songKey,JSON.stringify(Array.from(state.handOverrides.entries())));
+  } catch(_){}
+}
+function restoreHandOverrides(key) {
+  state.handOverrides.clear();
+  if(!key)return;
+  try {
+    const raw=JSON.parse(localStorage.getItem(key)||'null');
+    if(Array.isArray(raw)) {
+      for(const pair of raw) {
+        if(Array.isArray(pair)&&Number.isInteger(pair[0])&&(pair[1]==='lh'||pair[1]==='rh')) {
+          state.handOverrides.set(pair[0],pair[1]);
+        }
+      }
+    }
+  } catch(_){}
+}
+
+let canvasDrag=null;
+canvas.addEventListener('pointerdown',e=>{
+  if(!state.editHands)return;
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  e.preventDefault();
+  const rect=canvas.getBoundingClientRect();
+  canvasDrag={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX-rect.left,y:e.clientY-rect.top,startTime:state.currentTime,moved:false,rectH:Math.max(1,rect.height)};
+  try{if(canvas.setPointerCapture)canvas.setPointerCapture(e.pointerId);}catch(_){}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!canvasDrag||e.pointerId!==canvasDrag.id)return;
+  const dy=e.clientY-canvasDrag.startY,dx=e.clientX-canvasDrag.startX;
+  if(!canvasDrag.moved&&Math.hypot(dx,dy)>=10)canvasDrag.moved=true;
+  if(canvasDrag.moved) {
+    e.preventDefault();
+    const lookAhead=Math.max(2.2,Math.min(5.2,3.4/state.tempo));
+    const dtSec=(dy/canvasDrag.rectH)*lookAhead;
+    seekTo(canvasDrag.startTime+dtSec);
+    drawFalling();syncKeyHighlights();
+  }
+});
+function finishCanvasPointer(e,cancelled=false) {
+  if(!canvasDrag||e.pointerId!==canvasDrag.id)return;
+  const drag=canvasDrag;canvasDrag=null;
+  if(cancelled||drag.moved)return;
+  // Hit-test topmost rendered bar with a 6px finger-friendly pad
+  const pad=6;
+  let hit=null;
+  for(let i=renderedBars.length-1;i>=0;i--) {
+    const b=renderedBars[i];
+    if(drag.x>=b.x-pad&&drag.x<=b.x+b.barW+pad&&drag.y>=b.yTop-pad&&drag.y<=b.yTop+b.barH+pad){hit=b.note;break;}
+  }
+  if(!hit)return;
+  const nextHand=hit.hand==='lh'?'rh':'lh';
+  hit.hand=nextHand;
+  state.handOverrides.set(hit.id,nextHand);
+  saveHandOverrides();
+  syncSettings();drawFalling();syncKeyHighlights();
+  showToast('Flipped '+midiToName(hit.midi)+' → '+nextHand.toUpperCase());
+}
+canvas.addEventListener('pointerup',e=>finishCanvasPointer(e,false));
+canvas.addEventListener('pointercancel',e=>finishCanvasPointer(e,true));
+
+function encodeVlq(val) {
+  let v=Math.max(0,Math.round(val));
+  const out=[v&0x7f];
+  v>>=7;
+  while(v>0){out.push((v&0x7f)|0x80);v>>=7;}
+  out.reverse();
+  return out;
+}
+function encodeMidiTrack(evList) {
+  evList.sort((a,b)=>a.tick-b.tick||a.order-b.order);
+  const body=[];
+  let prev=0;
+  for(const ev of evList) {
+    const dt=Math.max(0,ev.tick-prev);
+    prev=ev.tick;
+    body.push(...encodeVlq(dt),...ev.bytes);
+  }
+  body.push(0x00,0xff,0x2f,0x00); // End of Track
+  const len=body.length;
+  return [0x4d,0x54,0x72,0x6b,(len>>>24)&255,(len>>>16)&255,(len>>>8)&255,len&255,...body];
+}
+function secToExportTick(sec,tempos,ppq) {
+  const s=Math.max(0,sec);
+  let lo=0,hi=tempos.length-1;
+  while(lo<hi){const mid=(lo+hi+1)>>1;if(tempos[mid].sec<=s)lo=mid;else hi=mid-1;}
+  const t=tempos[lo];
+  return Math.max(0,Math.round(t.tick+(s-t.sec)*1e6*ppq/t.usPerBeat));
+}
+function buildFixedMidiBytes() {
+  const timing=state.timing||defaultTiming(120,4,4);
+  const ppq=Math.max(96,Math.min(960,Math.round(timing.ppq||480)));
+  const tempos=timing.tempos&&timing.tempos.length?timing.tempos:[{tick:0,usPerBeat:500000,sec:0}];
+  const sigs=timing.sigs&&timing.sigs.length?timing.sigs:[{tick:0,numerator:4,denominator:4}];
+  // Track 0: tempo & time signature meta events
+  const t0=[];
+  let ord=0;
+  for(const t of tempos) {
+    const us=Math.max(100000,Math.min(16777215,Math.round(t.usPerBeat)));
+    t0.push({tick:Math.max(0,Math.round(t.tick)),order:ord++,bytes:[0xff,0x51,0x03,(us>>>16)&255,(us>>>8)&255,us&255]});
+  }
+  for(const s of sigs) {
+    const dd=Math.round(Math.log2(Math.max(1,s.denominator||4)));
+    t0.push({tick:Math.max(0,Math.round(s.tick)),order:ord++,bytes:[0xff,0x58,0x04,s.numerator||4,dd,24,8]});
+  }
+  function noteTrack(hand,name) {
+    const evs=[{tick:0,order:0,bytes:[0xff,0x03,name.length,...Array.from(name,c=>c.charCodeAt(0)&0x7f)]}];
+    let o=1;
+    for(const n of state.notes) {
+      if(n.hand!==hand)continue;
+      const origStart=Math.max(0,n.time-state.leadInSec);
+      const startTick=secToExportTick(origStart,tempos,ppq);
+      const endTick=Math.max(startTick+1,secToExportTick(origStart+n.duration,tempos,ppq));
+      const vel=clamp(Math.round((n.vel||.75)*127),1,127);
+      evs.push({tick:startTick,order:o++,bytes:[0x90,n.midi&0x7f,vel]});
+      evs.push({tick:endTick,order:o++,bytes:[0x80,n.midi&0x7f,0]});
+    }
+    return encodeMidiTrack(evs);
+  }
+  const tracks=[encodeMidiTrack(t0),noteTrack('rh','Right Hand'),noteTrack('lh','Left Hand')];
+  const header=[0x4d,0x54,0x68,0x64,0,0,0,6,0,1,0,tracks.length,(ppq>>>8)&255,ppq&255];
+  const out=new Uint8Array(header.length+tracks.reduce((a,t)=>a+t.length,0));
+  let offset=0;
+  out.set(header,offset);offset+=header.length;
+  for(const tr of tracks){out.set(tr,offset);offset+=tr.length;}
+  return out;
+}
+function exportFixedMidi() {
+  if(!state.notes.length){showToast('Load a song first.',true);return;}
+  try {
+    const bytes=buildFixedMidiBytes();
+    const blob=new Blob([bytes],{type:'audio/midi'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download=(state.title||'Song').replace(/[\/:*?"<>|]+/g,'_')+' (Fixed Hands).mid';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    showToast('Exported 2-track Fixed Hands MIDI');
+  } catch(err) {
+    showToast('Could not export MIDI: '+(err&&err.message?err.message:'unknown error'),true);
+  }
+}
 soundBadge.onclick=loadSalamanderSamples;
 
 $('boostSlider').oninput=e=>{

@@ -47,10 +47,12 @@
     }
     header {
       display:flex; flex-wrap:nowrap; align-items:center; gap:10px;
+      min-width:0; max-width:100%; overflow:hidden;
       min-height:76px; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--border);
     }
-    .song { flex:1 1 160px; min-width:90px; display:flex; align-items:center; gap:10px; }
-    .song-text { min-width:0; flex:1; }
+    .song { flex:1 1 0; min-width:0; max-width:280px; overflow:hidden; display:flex; align-items:center; gap:10px; }
+    .song-text { min-width:0; flex:1; overflow:hidden; }
+    #btnLoad { flex:none; }
     h1 { margin:0; font-size:18px; line-height:1.2; font-weight:750; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .song-meta { margin-top:4px; color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .group { display:flex; align-items:center; gap:6px; flex:none; }

@@ -67,7 +67,9 @@
       border: 1px solid var(--border);
       color: var(--muted);
       white-space: nowrap;
+      cursor: pointer;
     }
+    .pill.ready { color: #6ee7b7; border-color: rgba(16,185,129,.5); background: rgba(16,185,129,.12); }
     .clip { color: #fca5a5; border-color: var(--danger); background: rgba(239,68,68,.2); display: none; }
     .toolbar {
       display: flex;
@@ -186,6 +188,7 @@
         <label class="btn" for="midiFile">Load .mid</label>
         <input id="midiFile" type="file" accept=".mid,.midi" />
         <button id="btnDemo">Demo Waltz</button>
+        <span id="soundBadge" class="pill ready" title="Tap to load/retry Salamander Grand samples">Studio Piano Ready</span>
       </div>
       <div class="group">
         <button id="btnRH" class="active-rh">RH: Wait</button>
@@ -256,13 +259,13 @@
       notes: [], duration: 0, playing: false, currentTime: 0, lastFrameTs: 0,
       tempo: 0.85, splitMidi: 60, splitByTrack: false, rhMode: 'wait', lhMode: 'auto',
       labels: true, metronome: false, lastMetroBeat: -1,
-      minMidi: 48, maxMidi: 84, // C3 to C6 fits cleanly on 13" iPad Pro without cramped keys
+      minMidi: 48, maxMidi: 84,
       activeVisual: new Map(), heardSet: new Set(), heardHistory: new Map(),
       triggeredNoteIds: new Set(), waitingNotes: []
     };
 
     // Single source of truth for key geometry (shared by keyboard DOM & falling canvas)
-    let keyGeom = new Map(); // midi -> { leftPct, widthPct, isBlack }
+    let keyGeom = new Map();
     function computeKeyGeom() {
       keyGeom.clear();
       const whites = [];
@@ -296,105 +299,297 @@
       let id = 1;
       for (let b = 0; b < 8; b++) {
         const pat = bars[b % bars.length], t0 = b * 3 * beat;
-        notes.push({ id: id++, midi: pat.bass, time: t0, duration: beat * 2.6, hand: 'lh' });
-        notes.push({ id: id++, midi: pat.chord[0], time: t0 + beat, duration: beat * 0.85, hand: 'lh' });
-        notes.push({ id: id++, midi: pat.chord[1], time: t0 + beat * 2, duration: beat * 0.85, hand: 'lh' });
+        notes.push({ id: id++, midi: pat.bass, time: t0, duration: beat * 2.6, hand: 'lh', vel: 0.78 });
+        notes.push({ id: id++, midi: pat.chord[0], time: t0 + beat, duration: beat * 0.85, hand: 'lh', vel: 0.58 });
+        notes.push({ id: id++, midi: pat.chord[1], time: t0 + beat * 2, duration: beat * 0.85, hand: 'lh', vel: 0.58 });
         pat.mel.forEach((m, idx) => {
-          if (m > 0) notes.push({ id: id++, midi: m, time: t0 + idx * beat, duration: beat * 0.9, hand: 'rh' });
+          if (m > 0) notes.push({ id: id++, midi: m, time: t0 + idx * beat, duration: beat * 0.9, hand: 'rh', vel: 0.84 });
         });
       }
       return notes;
     }
 
+    // Bounds-checked MIDI Format 0/1 parser (prevents DataView out-of-range errors)
     function parseMidiBuffer(buf) {
       const dv = new DataView(buf);
+      const totalLen = dv.byteLength;
       let pos = 0;
-      const readStr = n => String.fromCharCode(...new Uint8Array(buf, pos, n)).replace(/\0/g, '');
-      const readU32 = () => { const v = dv.getUint32(pos); pos += 4; return v; };
-      const readU16 = () => { const v = dv.getUint16(pos); pos += 2; return v; };
-      const readVar = () => { let v = 0, b; do { b = dv.getUint8(pos++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
+
+      const canRead = n => pos + n <= totalLen;
+      const readStr = n => {
+        if (!canRead(n)) return '';
+        const s = String.fromCharCode(...new Uint8Array(buf, pos, n)).replace(/\0/g, '');
+        pos += n;
+        return s;
+      };
+      const readU32 = () => {
+        if (!canRead(4)) return 0;
+        const v = dv.getUint32(pos);
+        pos += 4;
+        return v;
+      };
+      const readU16 = () => {
+        if (!canRead(2)) return 0;
+        const v = dv.getUint16(pos);
+        pos += 2;
+        return v;
+      };
+      const readVar = () => {
+        let v = 0, b = 0, guard = 0;
+        do {
+          if (!canRead(1) || guard++ > 4) return v;
+          b = dv.getUint8(pos++);
+          v = (v << 7) | (b & 0x7f);
+        } while (b & 0x80);
+        return v;
+      };
+
       if (readStr(4) !== 'MThd') throw new Error('Not a valid MIDI file');
-      const hdrLen = readU32(), numTracks = (readU16(), readU16()), division = readU16();
-      pos = 8 + hdrLen;
-      const tempoEvents = [{ tick: 0, usPerBeat: 500000 }], rawEvents = [];
-      for (let t = 0; t < numTracks; t++) {
-        if (readStr(4) !== 'MTrk') break;
-        const len = readU32(), end = pos + len;
+      const hdrLen = Math.min(readU32(), Math.max(0, totalLen - pos));
+      readU16(); // format
+      const numTracks = readU16();
+      const division = Math.max(1, readU16() || 480);
+      pos = Math.min(totalLen, 8 + hdrLen);
+
+      const tempoEvents = [{ tick: 0, usPerBeat: 500000 }];
+      const rawEvents = [];
+
+      for (let t = 0; t < numTracks && canRead(8); t++) {
+        const chunkId = readStr(4);
+        const rawChunkLen = readU32();
+        const chunkEnd = Math.min(totalLen, pos + rawChunkLen);
+
+        if (chunkId !== 'MTrk') {
+          pos = chunkEnd;
+          continue;
+        }
+
         let tick = 0, running = 0;
-        while (pos < end) {
+        while (pos < chunkEnd) {
+          const prevPos = pos;
           tick += readVar();
+          if (pos >= chunkEnd) break;
+
           let status = dv.getUint8(pos);
-          if (status < 0x80) status = running; else { pos++; running = status; }
+          if (status < 0x80) {
+            status = running;
+          } else {
+            pos++;
+            if (status < 0xf0) running = status;
+          }
+
           const type = status & 0xf0;
           if (status === 0xff) {
-            const metaType = dv.getUint8(pos++), mLen = readVar();
-            if (metaType === 0x51 && mLen === 3) {
-              tempoEvents.push({ tick, usPerBeat: (dv.getUint8(pos) << 16) | (dv.getUint8(pos + 1) << 8) | dv.getUint8(pos + 2) });
+            if (pos >= chunkEnd) break;
+            const metaType = dv.getUint8(pos++);
+            const mLen = readVar();
+            const mEnd = Math.min(chunkEnd, pos + mLen);
+            if (metaType === 0x51 && mLen === 3 && pos + 3 <= mEnd) {
+              const us = (dv.getUint8(pos) << 16) | (dv.getUint8(pos + 1) << 8) | dv.getUint8(pos + 2);
+              if (us > 0) tempoEvents.push({ tick, usPerBeat: us });
             }
-            pos += mLen;
-          } else if (type === 0xf0) pos += readVar();
-          else {
-            const d1 = dv.getUint8(pos++), d2 = (type === 0xc0 || type === 0xd0) ? 0 : dv.getUint8(pos++);
-            if (type === 0x90 && d2 > 0) rawEvents.push({ tick, track: t, midi: d1, on: true });
-            else if (type === 0x80 || (type === 0x90 && d2 === 0)) rawEvents.push({ tick, track: t, midi: d1, on: false });
+            pos = mEnd;
+          } else if (type === 0xf0) {
+            const sLen = readVar();
+            pos = Math.min(chunkEnd, pos + sLen);
+          } else {
+            if (pos >= chunkEnd) break;
+            const d1 = dv.getUint8(pos++);
+            let d2 = 0;
+            if (type !== 0xc0 && type !== 0xd0) {
+              if (pos >= chunkEnd) break;
+              d2 = dv.getUint8(pos++);
+            }
+            if (type === 0x90 && d2 > 0) rawEvents.push({ tick, track: t, midi: d1, vel: d2 / 127, on: true });
+            else if (type === 0x80 || (type === 0x90 && d2 === 0)) rawEvents.push({ tick, track: t, midi: d1, vel: 0, on: false });
           }
+
+          if (pos <= prevPos) break;
         }
-        pos = end;
+        pos = chunkEnd;
       }
+
       tempoEvents.sort((a, b) => a.tick - b.tick);
       const tickToSec = tick => {
         let sec = 0, prev = 0, us = 500000;
         for (const ev of tempoEvents) {
           if (ev.tick >= tick) break;
           sec += ((ev.tick - prev) / division) * (us / 1e6);
-          prev = ev.tick; us = ev.usPerBeat;
+          prev = ev.tick;
+          us = ev.usPerBeat;
         }
         return sec + ((tick - prev) / division) * (us / 1e6);
       };
+
       const active = new Map(), notes = [];
       let id = 1;
       const multiTrack = new Set(rawEvents.map(e => e.track)).size > 1;
       for (const ev of rawEvents.sort((a, b) => a.tick - b.tick)) {
         const k = `${ev.track}:${ev.midi}`;
-        if (ev.on) active.set(k, ev);
-        else if (active.has(k)) {
-          const s = active.get(k); active.delete(k);
-          const t0 = tickToSec(s.tick), t1 = Math.max(t0 + 0.08, tickToSec(ev.tick));
-          const hand = multiTrack && state.splitByTrack ? (s.track === 0 ? 'lh' : 'rh') : (s.midi < state.splitMidi ? 'lh' : 'rh');
-          notes.push({ id: id++, midi: s.midi, time: t0, duration: t1 - t0, hand, track: s.track });
+        if (ev.on) {
+          active.set(k, ev);
+        } else if (active.has(k)) {
+          const s = active.get(k);
+          active.delete(k);
+          const t0 = tickToSec(s.tick);
+          const t1 = Math.max(t0 + 0.08, tickToSec(ev.tick));
+          const hand = (multiTrack && state.splitByTrack)
+            ? (s.track === 0 ? 'lh' : 'rh')
+            : (s.midi < state.splitMidi ? 'lh' : 'rh');
+          notes.push({ id: id++, midi: s.midi, time: t0, duration: t1 - t0, hand, track: s.track, vel: s.vel || 0.75 });
         }
       }
       return notes.sort((a, b) => a.time - b.time);
     }
 
-    let audioCtx = null, masterGain = null;
+    // --- Realistic Studio Piano (Harmonic Synthesis + Stereo Room Reverb + Optional Salamander Samples) ---
+    let audioCtx = null, masterGain = null, reverbNode = null;
+    const sampleBuffers = new Map();
+    let samplesReady = false;
+    const soundBadge = document.getElementById('soundBadge');
+
+    function createRoomImpulse(ctx, seconds = 2.0, decay = 2.6) {
+      const len = Math.floor(ctx.sampleRate * seconds);
+      const imp = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = imp.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+        }
+      }
+      return imp;
+    }
+
     function ensureAudio() {
       if (!audioCtx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         audioCtx = new AC();
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = 0.45;
+        masterGain.gain.value = 0.55;
+
+        reverbNode = audioCtx.createConvolver();
+        reverbNode.buffer = createRoomImpulse(audioCtx, 2.1, 2.8);
+
+        const wet = audioCtx.createGain();
+        wet.gain.value = 0.22;
+
         masterGain.connect(audioCtx.destination);
+        masterGain.connect(reverbNode);
+        reverbNode.connect(wet);
+        wet.connect(audioCtx.destination);
       }
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
-    function playPianoNote(midi, dur = 0.6) {
+
+    const SALAMANDER_ANCHORS = [
+      [36, 'C2'], [48, 'C3'], [60, 'C4'], [72, 'C5'], [84, 'C6']
+    ];
+    async function loadSalamanderSamples() {
       ensureAudio();
-      const now = audioCtx.currentTime, freq = 440 * Math.pow(2, (midi - 69) / 12);
-      const osc1 = audioCtx.createOscillator(), osc2 = audioCtx.createOscillator();
-      const filter = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
-      osc1.type = 'triangle'; osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, now); osc2.frequency.setValueAtTime(freq * 2, now);
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(Math.min(5500, freq * 5), now);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 1.4), now + Math.min(dur, 1.2));
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.35, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + Math.min(dur + 0.25, 2.2));
-      osc1.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(masterGain);
-      osc1.start(now); osc2.start(now);
-      osc1.stop(now + Math.min(dur + 0.3, 2.3)); osc2.stop(now + Math.min(dur + 0.3, 2.3));
+      soundBadge.textContent = 'Loading Grand...';
+      soundBadge.classList.remove('ready');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        let loaded = 0;
+        await Promise.all(SALAMANDER_ANCHORS.map(async ([midi, name]) => {
+          const url = `https://tonejs.github.io/audio/salamander/${name}.mp3`;
+          const res = await fetch(url, { signal: controller.signal });
+          if (!res.ok) throw new Error('Sample fetch failed');
+          const buf = await audioCtx.decodeAudioData(await res.arrayBuffer());
+          sampleBuffers.set(midi, buf);
+          loaded++;
+        }));
+        samplesReady = loaded >= 3;
+        soundBadge.textContent = samplesReady ? 'Grand Piano Ready' : 'Studio Piano Ready';
+        soundBadge.classList.add('ready');
+      } catch (_) {
+        samplesReady = false;
+        soundBadge.textContent = 'Studio Piano (Tap to Retry)';
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    soundBadge.onclick = loadSalamanderSamples;
+
+    function playPianoNote(midi, dur = 0.65, vel = 0.78) {
+      ensureAudio();
+      const now = audioCtx.currentTime;
+      const v = Math.max(0.15, Math.min(1, vel));
+
+      // Use sampled Salamander anchor with pitch shift if available
+      if (samplesReady && sampleBuffers.size) {
+        let bestMidi = 60, bestDist = Infinity;
+        for (const m of sampleBuffers.keys()) {
+          const d = Math.abs(m - midi);
+          if (d < bestDist) { bestDist = d; bestMidi = m; }
+        }
+        const buf = sampleBuffers.get(bestMidi);
+        if (buf) {
+          const src = audioCtx.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.value = Math.pow(2, (midi - bestMidi) / 12);
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.85 * v, now + 0.008);
+          const end = now + Math.min(dur + 0.6, 3.0);
+          g.gain.setTargetAtTime(0.0008, Math.max(now + 0.05, end - 0.35), 0.18);
+          src.connect(g);
+          g.connect(masterGain);
+          src.start(now);
+          src.stop(end + 0.5);
+          return;
+        }
+      }
+
+      // Layered Studio Piano synthesis (fundamental + 2nd/3rd harmonics + felt hammer)
+      const freq = 440 * Math.pow(2, (midi - 69) / 12);
+      const out = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(7000, freq * (3.5 + v * 4.5)), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(220, freq * 1.35), now + Math.min(dur + 0.5, 1.8));
+
+      const rel = Math.min(dur + 0.55, 2.6);
+      out.gain.setValueAtTime(0.0008, now);
+      out.gain.linearRampToValueAtTime(0.42 * v, now + 0.01);
+      out.gain.exponentialRampToValueAtTime(0.0006, now + rel);
+
+      const partials = [
+        { type: 'triangle', ratio: 1, amp: 0.75, detune: 0 },
+        { type: 'sine', ratio: 2, amp: 0.28 * v, detune: 1.5 },
+        { type: 'sine', ratio: 3, amp: 0.11 * v, detune: -2 }
+      ];
+      for (const p of partials) {
+        const osc = audioCtx.createOscillator();
+        const pg = audioCtx.createGain();
+        osc.type = p.type;
+        osc.frequency.setValueAtTime(freq * p.ratio, now);
+        osc.detune.setValueAtTime(p.detune, now);
+        pg.gain.value = p.amp;
+        osc.connect(pg);
+        pg.connect(filter);
+        osc.start(now);
+        osc.stop(now + rel + 0.05);
+      }
+
+      // Subtle felt hammer transient
+      const noiseLen = Math.floor(audioCtx.sampleRate * 0.018);
+      const nBuf = audioCtx.createBuffer(1, noiseLen, audioCtx.sampleRate);
+      const nd = nBuf.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / noiseLen);
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = nBuf;
+      const ng = audioCtx.createGain();
+      ng.gain.value = 0.12 * v;
+      noise.connect(ng);
+      ng.connect(filter);
+      noise.start(now);
+
+      filter.connect(out);
+      out.connect(masterGain);
+    }
+
     function playMetroClick() {
       ensureAudio();
       const now = audioCtx.currentTime, osc = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -416,7 +611,7 @@
         el.textContent = midiToName(m);
         el.onpointerdown = e => {
           e.stopPropagation();
-          playPianoNote(m, 0.5);
+          playPianoNote(m, 0.55, 0.85);
           state.heardSet.add(m);
           setTimeout(() => state.heardSet.delete(m), 260);
         };
@@ -451,10 +646,9 @@
       const w = rect.width, h = rect.height;
       ctx2d.clearRect(0, 0, w, h);
 
-      // Subtle vertical lane guides matching exact key edges
       ctx2d.strokeStyle = 'rgba(148,163,184,0.08)';
       ctx2d.lineWidth = 1;
-      for (const [m, g] of keyGeom.entries()) {
+      for (const [, g] of keyGeom.entries()) {
         if (!g.isBlack) {
           const x = (g.leftPct / 100) * w;
           ctx2d.beginPath(); ctx2d.moveTo(x, 0); ctx2d.lineTo(x, h); ctx2d.stroke();
@@ -580,7 +774,7 @@
         if (waitCandidates.length > 0) {
           state.waitingNotes = waitCandidates;
           if (waitCandidates.every(n => state.heardSet.has(n.midi))) {
-            for (const n of waitCandidates) { state.triggeredNoteIds.add(n.id); playPianoNote(n.midi, Math.min(n.duration, 0.8)); }
+            for (const n of waitCandidates) { state.triggeredNoteIds.add(n.id); playPianoNote(n.midi, Math.min(n.duration, 0.8), n.vel); }
           } else blocked = true;
         }
         document.getElementById('waitBanner').style.display = blocked ? 'block' : 'none';
@@ -589,7 +783,7 @@
           for (const n of state.notes) {
             if (!state.triggeredNoteIds.has(n.id) && n.time <= state.currentTime) {
               state.triggeredNoteIds.add(n.id);
-              if ((n.hand === 'rh' ? state.rhMode : state.lhMode) === 'auto') playPianoNote(n.midi, Math.min(n.duration, 0.9));
+              if ((n.hand === 'rh' ? state.rhMode : state.lhMode) === 'auto') playPianoNote(n.midi, Math.min(n.duration, 0.9), n.vel);
             }
           }
           if (state.metronome) {
@@ -612,7 +806,6 @@
       state.duration = notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0) + 1;
       state.currentTime = 0; state.triggeredNoteIds.clear();
       const midis = notes.map(n => n.midi);
-      // Keep a comfortable 3-octave span around the piece so every key stays large and visible on 13" iPad Pro
       const lo = midis.length ? Math.min(...midis) : 48;
       const hi = midis.length ? Math.max(...midis) : 84;
       state.minMidi = Math.max(21, Math.min(48, lo - 2));

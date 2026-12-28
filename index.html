@@ -18,66 +18,72 @@
       --danger: #ef4444;
     }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-    body {
+    html, body {
       margin: 0;
+      height: 100dvh;
+      overflow: hidden;
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      flex-direction: column;
-      min-height: 100dvh;
+    }
+    .app {
+      display: grid;
+      grid-template-rows: auto auto minmax(140px, 1fr) clamp(112px, 22dvh, 165px) auto;
+      height: 100dvh;
+      width: 100%;
     }
     header {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 14px;
+      padding: 7px 12px;
       background: var(--panel);
       border-bottom: 1px solid var(--border);
     }
-    .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 700; }
-    button, select, label.btn {
+    .group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    h1 { font-size: 14px; margin: 0 6px 0 0; font-weight: 700; }
+    button, label.btn {
       background: var(--panel-2);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 11px;
-      font-size: 13px;
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     button.primary { background: #2563eb; border-color: #3b82f6; }
-    button.active-rh { background: rgba(16,185,129,.2); border-color: var(--rh); color: #6ee7b7; }
-    button.active-lh { background: rgba(59,130,246,.2); border-color: var(--lh); color: #93c5fd; }
-    button.warn { background: rgba(245,158,11,.18); border-color: var(--accent); color: #fcd34d; }
+    button.active-rh { background: rgba(16,185,129,.22); border-color: var(--rh); color: #6ee7b7; }
+    button.active-lh { background: rgba(59,130,246,.22); border-color: var(--lh); color: #93c5fd; }
+    button.warn { background: rgba(245,158,11,.2); border-color: var(--accent); color: #fcd34d; }
     input[type="file"] { display: none; }
     .pill {
-      font-size: 12px;
-      padding: 5px 9px;
+      font-size: 11px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: var(--panel-2);
       border: 1px solid var(--border);
       color: var(--muted);
+      white-space: nowrap;
     }
-    .clip { color: #fca5a5; border-color: var(--danger); background: rgba(239,68,68,.18); display: none; }
+    .clip { color: #fca5a5; border-color: var(--danger); background: rgba(239,68,68,.2); display: none; }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
-      padding: 8px 14px;
+      padding: 5px 12px;
       background: #10151e;
       border-bottom: 1px solid var(--border);
-      font-size: 12px;
+      font-size: 11px;
     }
-    .ctrl { display: flex; align-items: center; gap: 6px; }
-    .ctrl input[type="range"] { width: 92px; }
+    .ctrl { display: flex; align-items: center; gap: 5px; }
+    .ctrl input[type="range"] { width: 76px; }
     .meter {
-      width: 110px;
-      height: 10px;
+      width: 86px;
+      height: 9px;
       border-radius: 999px;
       background: #090c11;
       border: 1px solid var(--border);
@@ -91,64 +97,67 @@
     }
     .stage {
       position: relative;
-      flex: 1 1 auto;
-      min-height: 260px;
-      background: radial-gradient(circle at 50% 0%, #172033 0%, #0c1017 70%);
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 0%, #172033 0%, #0c1017 75%);
     }
     canvas#falling { display: block; width: 100%; height: 100%; }
     .wait-banner {
       position: absolute;
-      top: 10px;
+      top: 8px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.92);
       border: 1px solid var(--accent);
       color: #fde68a;
-      padding: 6px 14px;
+      padding: 4px 12px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       display: none;
       pointer-events: none;
     }
     .keyboard-wrap {
       position: relative;
-      height: 165px;
+      width: 100%;
+      height: 100%;
       background: #090c11;
       border-top: 2px solid #2b364a;
-      overflow-x: auto;
+      overflow: hidden;
     }
-    .keyboard { position: relative; height: 100%; min-width: 100%; }
+    .keyboard { position: relative; width: 100%; height: 100%; }
     .key-white {
       position: absolute;
       top: 0;
       bottom: 0;
-      background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+      background: linear-gradient(180deg, #f8fafc 0%, #dbe4f0 100%);
       border: 1px solid #0f172a;
-      border-radius: 0 0 6px 6px;
+      border-radius: 0 0 5px 5px;
       display: flex;
       align-items: flex-end;
       justify-content: center;
-      padding-bottom: 8px;
-      font-size: 10px;
+      padding-bottom: 5px;
+      font-size: 9px;
       font-weight: 700;
-      color: #334155;
+      color: #1e293b;
+      z-index: 1;
     }
     .key-black {
       position: absolute;
       top: 0;
-      height: 62%;
+      height: 60%;
       background: linear-gradient(180deg, #334155 0%, #0f172a 100%);
       border: 1px solid #020617;
-      border-radius: 0 0 5px 5px;
+      border-radius: 0 0 4px 4px;
       z-index: 2;
       display: flex;
       align-items: flex-end;
       justify-content: center;
-      padding-bottom: 6px;
-      font-size: 9px;
+      padding-bottom: 4px;
+      font-size: 8px;
       font-weight: 700;
-      color: #cbd5e1;
+      color: #e2e8f0;
     }
     .key-white.active-rh, .key-black.active-rh { background: var(--rh); color: #052e16; }
     .key-white.active-lh, .key-black.active-lh { background: var(--lh); color: #eff6ff; }
@@ -159,77 +168,79 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 8px 14px;
+      padding: 6px 12px;
       background: var(--panel);
       border-top: 1px solid var(--border);
-      font-size: 12px;
+      font-size: 11px;
     }
     .timeline input[type="range"] { flex: 1; }
   </style>
 </head>
 <body>
-  <header>
-    <div class="group">
-      <h1>Valzer d'Inverno Studio</h1>
-      <button id="btnPlay" class="primary">Play</button>
-      <button id="btnStop">Stop</button>
-      <label class="btn" for="midiFile">Load .mid</label>
-      <input id="midiFile" type="file" accept=".mid,.midi" />
-      <button id="btnDemo">Demo Waltz</button>
-    </div>
-    <div class="group">
-      <button id="btnRH" class="active-rh">RH: Wait</button>
-      <button id="btnLH" class="active-lh">LH: Auto</button>
-      <button id="btnSplitMode">Split: Pitch</button>
-      <button id="btnLabels" class="warn">Labels: ON</button>
-      <button id="btnMetro">Metro: OFF</button>
-    </div>
-  </header>
+  <div class="app">
+    <header>
+      <div class="group">
+        <h1>Valzer d'Inverno Studio</h1>
+        <button id="btnPlay" class="primary">Play</button>
+        <button id="btnStop">Stop</button>
+        <label class="btn" for="midiFile">Load .mid</label>
+        <input id="midiFile" type="file" accept=".mid,.midi" />
+        <button id="btnDemo">Demo Waltz</button>
+      </div>
+      <div class="group">
+        <button id="btnRH" class="active-rh">RH: Wait</button>
+        <button id="btnLH" class="active-lh">LH: Auto</button>
+        <button id="btnSplitMode">Split: Pitch</button>
+        <button id="btnLabels" class="warn">Labels: ON</button>
+        <button id="btnMetro">Metro: OFF</button>
+      </div>
+    </header>
 
-  <div class="toolbar">
-    <div class="ctrl">
-      <button id="btnMic">Enable Mic</button>
-      <button id="btnResume">Resume Audio</button>
-      <span id="micStatus" class="pill">Mic: Off</span>
-      <span id="clipBadge" class="pill clip">CLIP</span>
-      <div class="meter"><div id="meterFill"></div></div>
-      <span id="heardNotes" class="pill">Heard: —</span>
+    <div class="toolbar">
+      <div class="ctrl">
+        <button id="btnMic">Enable Mic</button>
+        <button id="btnResume">Resume</button>
+        <span id="micStatus" class="pill">Mic: Off</span>
+        <span id="clipBadge" class="pill clip">CLIP</span>
+        <div class="meter"><div id="meterFill"></div></div>
+        <span id="heardNotes" class="pill">Heard: —</span>
+      </div>
+      <div class="ctrl">
+        <span>Boost</span>
+        <input id="boostSlider" type="range" min="1" max="10" step="0.5" value="3.5" />
+        <span id="boostVal">3.5×</span>
+      </div>
+      <div class="ctrl">
+        <span>Gate</span>
+        <input id="gateSlider" type="range" min="0.005" max="0.09" step="0.005" value="0.03" />
+        <span id="gateVal">0.030</span>
+      </div>
+      <div class="ctrl">
+        <span>Split</span>
+        <input id="splitSlider" type="range" min="48" max="72" step="1" value="60" />
+        <span id="splitVal">C4</span>
+      </div>
+      <div class="ctrl">
+        <span>Tempo</span>
+        <input id="tempoSlider" type="range" min="0.4" max="1.25" step="0.05" value="0.85" />
+        <span id="tempoVal">85%</span>
+      </div>
     </div>
-    <div class="ctrl">
-      <span>Boost</span>
-      <input id="boostSlider" type="range" min="1" max="10" step="0.5" value="2.5" />
-      <span id="boostVal">2.5×</span>
-    </div>
-    <div class="ctrl">
-      <span>Gate</span>
-      <input id="gateSlider" type="range" min="0.005" max="0.09" step="0.005" value="0.03" />
-      <span id="gateVal">0.030</span>
-    </div>
-    <div class="ctrl">
-      <span>Split</span>
-      <input id="splitSlider" type="range" min="48" max="72" step="1" value="60" />
-      <span id="splitVal">C4</span>
-    </div>
-    <div class="ctrl">
-      <span>Tempo</span>
-      <input id="tempoSlider" type="range" min="0.4" max="1.25" step="0.05" value="0.85" />
-      <span id="tempoVal">85%</span>
-    </div>
-  </div>
 
-  <div class="stage" id="stage">
-    <canvas id="falling"></canvas>
-    <div class="wait-banner" id="waitBanner">Wait Mode: Play highlighted note(s)</div>
-  </div>
+    <div class="stage" id="stage">
+      <canvas id="falling"></canvas>
+      <div class="wait-banner" id="waitBanner">Wait Mode: Play highlighted note(s)</div>
+    </div>
 
-  <div class="keyboard-wrap" id="kbWrap">
-    <div class="keyboard" id="keyboard"></div>
-  </div>
+    <div class="keyboard-wrap" id="kbWrap">
+      <div class="keyboard" id="keyboard"></div>
+    </div>
 
-  <div class="timeline">
-    <span id="timeCur">0:00</span>
-    <input id="seekSlider" type="range" min="0" max="100" step="0.1" value="0" />
-    <span id="timeDur">0:00</span>
+    <div class="timeline">
+      <span id="timeCur">0:00</span>
+      <input id="seekSlider" type="range" min="0" max="100" step="0.1" value="0" />
+      <span id="timeDur">0:00</span>
+    </div>
   </div>
 
   <script>
@@ -238,37 +249,44 @@
     const midiToName = m => `${NOTE_NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
     const freqToMidiFloat = f => 69 + 12 * Math.log2(f / 440);
     const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
     const MODES = ['wait', 'auto', 'mute'];
     const MODE_LABELS = { wait: 'Wait', auto: 'Auto', mute: 'Mute' };
 
     const state = {
-      notes: [],
-      duration: 0,
-      playing: false,
-      currentTime: 0,
-      lastFrameTs: 0,
-      tempo: 0.85,
-      splitMidi: 60,
-      splitByTrack: false,
-      rhMode: 'wait',
-      lhMode: 'auto',
-      labels: true,
-      metronome: false,
-      lastMetroBeat: -1,
-      minMidi: 45,
-      maxMidi: 84,
-      activeVisual: new Map(), // midi -> 'rh'|'lh'
-      heardSet: new Set(),
-      heardHistory: new Map(), // midi -> frames seen
-      triggeredNoteIds: new Set(),
-      waitingNotes: []
+      notes: [], duration: 0, playing: false, currentTime: 0, lastFrameTs: 0,
+      tempo: 0.85, splitMidi: 60, splitByTrack: false, rhMode: 'wait', lhMode: 'auto',
+      labels: true, metronome: false, lastMetroBeat: -1,
+      minMidi: 48, maxMidi: 84, // C3 to C6 fits cleanly on 13" iPad Pro without cramped keys
+      activeVisual: new Map(), heardSet: new Set(), heardHistory: new Map(),
+      triggeredNoteIds: new Set(), waitingNotes: []
     };
 
-    // --- Built-in 3/4 Waltz Demo ---
+    // Single source of truth for key geometry (shared by keyboard DOM & falling canvas)
+    let keyGeom = new Map(); // midi -> { leftPct, widthPct, isBlack }
+    function computeKeyGeom() {
+      keyGeom.clear();
+      const whites = [];
+      for (let m = state.minMidi; m <= state.maxMidi; m++) {
+        if (!BLACK_PCS.has(m % 12)) whites.push(m);
+      }
+      const wPct = 100 / Math.max(1, whites.length);
+      const whiteIndexByMidi = new Map();
+      whites.forEach((m, idx) => {
+        whiteIndexByMidi.set(m, idx);
+        keyGeom.set(m, { leftPct: idx * wPct, widthPct: wPct, isBlack: false });
+      });
+      for (let m = state.minMidi; m <= state.maxMidi; m++) {
+        if (BLACK_PCS.has(m % 12)) {
+          const prevWhiteIdx = whiteIndexByMidi.get(m - 1);
+          if (prevWhiteIdx !== undefined) {
+            keyGeom.set(m, { leftPct: (prevWhiteIdx + 0.68) * wPct, widthPct: wPct * 0.64, isBlack: true });
+          }
+        }
+      }
+    }
+
     function buildDemoWaltz() {
-      const notes = [];
-      const beat = 60 / 108; // ~3/4 waltz feel
+      const notes = [], beat = 60 / 108;
       const bars = [
         { bass: 48, chord: [55, 60], mel: [72, 76, 79] },
         { bass: 45, chord: [52, 57], mel: [76, 74, 72] },
@@ -277,8 +295,7 @@
       ];
       let id = 1;
       for (let b = 0; b < 8; b++) {
-        const pat = bars[b % bars.length];
-        const t0 = b * 3 * beat;
+        const pat = bars[b % bars.length], t0 = b * 3 * beat;
         notes.push({ id: id++, midi: pat.bass, time: t0, duration: beat * 2.6, hand: 'lh' });
         notes.push({ id: id++, midi: pat.chord[0], time: t0 + beat, duration: beat * 0.85, hand: 'lh' });
         notes.push({ id: id++, midi: pat.chord[1], time: t0 + beat * 2, duration: beat * 0.85, hand: 'lh' });
@@ -289,94 +306,67 @@
       return notes;
     }
 
-    // --- Minimal Format 0/1 MIDI Parser ---
     function parseMidiBuffer(buf) {
       const dv = new DataView(buf);
       let pos = 0;
       const readStr = n => String.fromCharCode(...new Uint8Array(buf, pos, n)).replace(/\0/g, '');
       const readU32 = () => { const v = dv.getUint32(pos); pos += 4; return v; };
       const readU16 = () => { const v = dv.getUint16(pos); pos += 2; return v; };
-      const readVar = () => {
-        let v = 0, b;
-        do { b = dv.getUint8(pos++); v = (v << 7) | (b & 0x7f); } while (b & 0x80);
-        return v;
-      };
+      const readVar = () => { let v = 0, b; do { b = dv.getUint8(pos++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
       if (readStr(4) !== 'MThd') throw new Error('Not a valid MIDI file');
-      const hdrLen = readU32();
-      const format = readU16();
-      const numTracks = readU16();
-      const division = readU16();
+      const hdrLen = readU32(), numTracks = (readU16(), readU16()), division = readU16();
       pos = 8 + hdrLen;
-
-      const tempoEvents = [{ tick: 0, usPerBeat: 500000 }];
-      const rawEvents = [];
-
+      const tempoEvents = [{ tick: 0, usPerBeat: 500000 }], rawEvents = [];
       for (let t = 0; t < numTracks; t++) {
         if (readStr(4) !== 'MTrk') break;
-        const len = readU32();
-        const end = pos + len;
+        const len = readU32(), end = pos + len;
         let tick = 0, running = 0;
         while (pos < end) {
           tick += readVar();
           let status = dv.getUint8(pos);
-          if (status < 0x80) { status = running; } else { pos++; running = status; }
+          if (status < 0x80) status = running; else { pos++; running = status; }
           const type = status & 0xf0;
           if (status === 0xff) {
-            const metaType = dv.getUint8(pos++);
-            const mLen = readVar();
+            const metaType = dv.getUint8(pos++), mLen = readVar();
             if (metaType === 0x51 && mLen === 3) {
-              const us = (dv.getUint8(pos) << 16) | (dv.getUint8(pos + 1) << 8) | dv.getUint8(pos + 2);
-              tempoEvents.push({ tick, usPerBeat: us });
+              tempoEvents.push({ tick, usPerBeat: (dv.getUint8(pos) << 16) | (dv.getUint8(pos + 1) << 8) | dv.getUint8(pos + 2) });
             }
             pos += mLen;
-          } else if (type === 0xf0) {
-            pos += readVar();
-          } else {
-            const data1 = dv.getUint8(pos++);
-            const data2 = (type === 0xc0 || type === 0xd0) ? 0 : dv.getUint8(pos++);
-            if (type === 0x90 && data2 > 0) rawEvents.push({ tick, track: t, midi: data1, on: true });
-            else if (type === 0x80 || (type === 0x90 && data2 === 0)) rawEvents.push({ tick, track: t, midi: data1, on: false });
+          } else if (type === 0xf0) pos += readVar();
+          else {
+            const d1 = dv.getUint8(pos++), d2 = (type === 0xc0 || type === 0xd0) ? 0 : dv.getUint8(pos++);
+            if (type === 0x90 && d2 > 0) rawEvents.push({ tick, track: t, midi: d1, on: true });
+            else if (type === 0x80 || (type === 0x90 && d2 === 0)) rawEvents.push({ tick, track: t, midi: d1, on: false });
           }
         }
         pos = end;
       }
-
       tempoEvents.sort((a, b) => a.tick - b.tick);
       const tickToSec = tick => {
-        let sec = 0, prevTick = 0, us = 500000;
+        let sec = 0, prev = 0, us = 500000;
         for (const ev of tempoEvents) {
           if (ev.tick >= tick) break;
-          sec += ((ev.tick - prevTick) / division) * (us / 1e6);
-          prevTick = ev.tick;
-          us = ev.usPerBeat;
+          sec += ((ev.tick - prev) / division) * (us / 1e6);
+          prev = ev.tick; us = ev.usPerBeat;
         }
-        sec += ((tick - prevTick) / division) * (us / 1e6);
-        return sec;
+        return sec + ((tick - prev) / division) * (us / 1e6);
       };
-
-      const active = new Map();
-      const notes = [];
+      const active = new Map(), notes = [];
       let id = 1;
       const multiTrack = new Set(rawEvents.map(e => e.track)).size > 1;
       for (const ev of rawEvents.sort((a, b) => a.tick - b.tick)) {
-        const key = `${ev.track}:${ev.midi}`;
-        if (ev.on) {
-          active.set(key, { tick: ev.tick, track: ev.track, midi: ev.midi });
-        } else if (active.has(key)) {
-          const start = active.get(key);
-          active.delete(key);
-          const t0 = tickToSec(start.tick);
-          const t1 = Math.max(t0 + 0.08, tickToSec(ev.tick));
-          const hand = multiTrack && state.splitByTrack
-            ? (start.track === 0 ? 'lh' : 'rh')
-            : (start.midi < state.splitMidi ? 'lh' : 'rh');
-          notes.push({ id: id++, midi: start.midi, time: t0, duration: t1 - t0, hand, track: start.track });
+        const k = `${ev.track}:${ev.midi}`;
+        if (ev.on) active.set(k, ev);
+        else if (active.has(k)) {
+          const s = active.get(k); active.delete(k);
+          const t0 = tickToSec(s.tick), t1 = Math.max(t0 + 0.08, tickToSec(ev.tick));
+          const hand = multiTrack && state.splitByTrack ? (s.track === 0 ? 'lh' : 'rh') : (s.midi < state.splitMidi ? 'lh' : 'rh');
+          notes.push({ id: id++, midi: s.midi, time: t0, duration: t1 - t0, hand, track: s.track });
         }
       }
       return notes.sort((a, b) => a.time - b.time);
     }
 
-    // --- Studio Piano Web Audio Synth ---
     let audioCtx = null, masterGain = null;
     function ensureAudio() {
       if (!audioCtx) {
@@ -388,97 +378,52 @@
       }
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
-
     function playPianoNote(midi, dur = 0.6) {
       ensureAudio();
-      const now = audioCtx.currentTime;
-      const freq = 440 * Math.pow(2, (midi - 69) / 12);
-      const osc1 = audioCtx.createOscillator();
-      const osc2 = audioCtx.createOscillator();
-      const filter = audioCtx.createBiquadFilter();
-      const gain = audioCtx.createGain();
-
-      osc1.type = 'triangle';
-      osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, now);
-      osc2.frequency.setValueAtTime(freq * 2, now);
-
+      const now = audioCtx.currentTime, freq = 440 * Math.pow(2, (midi - 69) / 12);
+      const osc1 = audioCtx.createOscillator(), osc2 = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
+      osc1.type = 'triangle'; osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, now); osc2.frequency.setValueAtTime(freq * 2, now);
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(Math.min(5500, freq * 5), now);
       filter.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 1.4), now + Math.min(dur, 1.2));
-
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.35, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + Math.min(dur + 0.25, 2.2));
-
-      osc1.connect(filter);
-      osc2.connect(filter);
-      filter.connect(gain);
-      gain.connect(masterGain);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + Math.min(dur + 0.3, 2.3));
-      osc2.stop(now + Math.min(dur + 0.3, 2.3));
+      osc1.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(masterGain);
+      osc1.start(now); osc2.start(now);
+      osc1.stop(now + Math.min(dur + 0.3, 2.3)); osc2.stop(now + Math.min(dur + 0.3, 2.3));
     }
-
     function playMetroClick() {
       ensureAudio();
-      const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
+      const now = audioCtx.currentTime, osc = audioCtx.createOscillator(), g = audioCtx.createGain();
       osc.frequency.value = 1100;
-      g.gain.setValueAtTime(0.16, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-      osc.connect(g); g.connect(masterGain);
-      osc.start(now); osc.stop(now + 0.05);
+      g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      osc.connect(g); g.connect(masterGain); osc.start(now); osc.stop(now + 0.05);
     }
 
-    // --- Keyboard Rendering ---
-    const kbEl = document.getElementById('keyboard');
-    const keyEls = new Map();
+    const kbEl = document.getElementById('keyboard'), keyEls = new Map();
     function buildKeyboard() {
+      computeKeyGeom();
       kbEl.innerHTML = '';
       keyEls.clear();
-      const whites = [];
-      for (let m = state.minMidi; m <= state.maxMidi; m++) {
-        if (!BLACK_PCS.has(m % 12)) whites.push(m);
-      }
-      const wPct = 100 / whites.length;
-      whites.forEach((m, idx) => {
+      for (const [m, g] of keyGeom.entries()) {
         const el = document.createElement('div');
-        el.className = 'key-white';
-        el.style.left = `${idx * wPct}%`;
-        el.style.width = `${wPct}%`;
+        el.className = g.isBlack ? 'key-black' : 'key-white';
+        el.style.left = `${g.leftPct}%`;
+        el.style.width = `${g.widthPct}%`;
         el.textContent = midiToName(m);
-        el.onpointerdown = () => {
+        el.onpointerdown = e => {
+          e.stopPropagation();
           playPianoNote(m, 0.5);
           state.heardSet.add(m);
           setTimeout(() => state.heardSet.delete(m), 260);
         };
         kbEl.appendChild(el);
         keyEls.set(m, el);
-      });
-      whites.forEach((m, idx) => {
-        const next = m + 1;
-        if (next <= state.maxMidi && BLACK_PCS.has(next % 12)) {
-          const el = document.createElement('div');
-          el.className = 'key-black';
-          el.style.left = `${(idx + 0.68) * wPct}%`;
-          el.style.width = `${wPct * 0.64}%`;
-          el.textContent = midiToName(next);
-          el.onpointerdown = e => {
-            e.stopPropagation();
-            playPianoNote(next, 0.5);
-            state.heardSet.add(next);
-            setTimeout(() => state.heardSet.delete(next), 260);
-          };
-          kbEl.appendChild(el);
-          keyEls.set(next, el);
-        }
-      });
+      }
     }
-
     function syncKeyHighlights() {
       const waitMidis = new Set(state.waitingNotes.map(n => n.midi));
       for (const [m, el] of keyEls.entries()) {
@@ -491,9 +436,7 @@
       }
     }
 
-    // --- Falling Notes Canvas ---
-    const canvas = document.getElementById('falling');
-    const ctx2d = canvas.getContext('2d');
+    const canvas = document.getElementById('falling'), ctx2d = canvas.getContext('2d');
     function resizeCanvas() {
       const rect = document.getElementById('stage').getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
@@ -503,156 +446,116 @@
     }
     window.addEventListener('resize', resizeCanvas);
 
-    function midiToX(midi, width) {
-      const span = Math.max(1, state.maxMidi - state.minMidi + 1);
-      return ((midi - state.minMidi) / span) * width;
-    }
-
     function drawFalling() {
       const rect = document.getElementById('stage').getBoundingClientRect();
       const w = rect.width, h = rect.height;
       ctx2d.clearRect(0, 0, w, h);
 
-      const lookAhead = 3.2; // seconds visible
-      const pxPerSec = h / lookAhead;
-      const span = Math.max(1, state.maxMidi - state.minMidi + 1);
-      const noteW = Math.max(8, (w / span) * 0.9);
+      // Subtle vertical lane guides matching exact key edges
+      ctx2d.strokeStyle = 'rgba(148,163,184,0.08)';
+      ctx2d.lineWidth = 1;
+      for (const [m, g] of keyGeom.entries()) {
+        if (!g.isBlack) {
+          const x = (g.leftPct / 100) * w;
+          ctx2d.beginPath(); ctx2d.moveTo(x, 0); ctx2d.lineTo(x, h); ctx2d.stroke();
+        }
+      }
 
+      const lookAhead = 3.2, pxPerSec = h / lookAhead;
       for (const n of state.notes) {
         const dt = n.time - state.currentTime;
         if (dt > lookAhead || dt + n.duration < -0.5) continue;
+        const g = keyGeom.get(n.midi);
+        if (!g) continue;
         const yBottom = h - dt * pxPerSec;
         const barH = Math.max(14, n.duration * pxPerSec);
         const yTop = yBottom - barH;
-        const x = midiToX(n.midi, w);
+        const x = (g.leftPct / 100) * w + 1;
+        const barW = Math.max(5, (g.widthPct / 100) * w - 2);
 
         ctx2d.fillStyle = n.hand === 'rh' ? '#10b981' : '#3b82f6';
-        ctx2d.beginPath();
-        ctx2d.roundRect(x + 1, yTop, Math.max(6, noteW - 2), barH, 5);
-        ctx2d.fill();
+        ctx2d.beginPath(); ctx2d.roundRect(x, yTop, barW, barH, 4); ctx2d.fill();
 
-        if (state.labels && barH >= 15) {
-          ctx2d.fillStyle = '#061018';
+        if (state.labels && barH >= 14) {
+          ctx2d.fillStyle = '#051018';
           ctx2d.font = '700 10px -apple-system, sans-serif';
           ctx2d.textAlign = 'center';
-          ctx2d.fillText(midiToName(n.midi), x + noteW / 2, Math.min(h - 4, yBottom - 4));
+          ctx2d.fillText(midiToName(n.midi), x + barW / 2, Math.min(h - 4, yBottom - 3));
         }
       }
     }
 
-    // --- iPad Pro Mic + Cleaner Polyphonic Detector ---
     let micCtx = null, micGain = null, analyser = null, micStream = null;
-    const micStatus = document.getElementById('micStatus');
-    const clipBadge = document.getElementById('clipBadge');
-    const meterFill = document.getElementById('meterFill');
-    const heardNotesEl = document.getElementById('heardNotes');
-    const boostSlider = document.getElementById('boostSlider');
-    const gateSlider = document.getElementById('gateSlider');
+    const micStatus = document.getElementById('micStatus'), clipBadge = document.getElementById('clipBadge');
+    const meterFill = document.getElementById('meterFill'), heardNotesEl = document.getElementById('heardNotes');
+    const boostSlider = document.getElementById('boostSlider'), gateSlider = document.getElementById('gateSlider');
 
     boostSlider.oninput = () => {
       document.getElementById('boostVal').textContent = `${Number(boostSlider.value).toFixed(1)}×`;
       if (micGain && micCtx) micGain.gain.setTargetAtTime(Number(boostSlider.value), micCtx.currentTime, 0.02);
     };
-    gateSlider.oninput = () => {
-      document.getElementById('gateVal').textContent = Number(gateSlider.value).toFixed(3);
-    };
+    gateSlider.oninput = () => { document.getElementById('gateVal').textContent = Number(gateSlider.value).toFixed(3); };
 
     async function enableMic() {
-      ensureAudio();
-      micCtx = audioCtx;
+      ensureAudio(); micCtx = audioCtx;
       const tries = [
         { audio: { echoCancellation: { ideal: false }, noiseSuppression: { ideal: false }, autoGainControl: { ideal: false }, channelCount: { ideal: 1 } } },
         { audio: true }
       ];
-      for (const c of tries) {
-        try { micStream = await navigator.mediaDevices.getUserMedia(c); break; } catch (_) {}
-      }
+      for (const c of tries) { try { micStream = await navigator.mediaDevices.getUserMedia(c); break; } catch (_) {} }
       if (!micStream) { micStatus.textContent = 'Mic: Blocked'; return; }
-
       const src = micCtx.createMediaStreamSource(micStream);
-      micGain = micCtx.createGain();
-      micGain.gain.value = Number(boostSlider.value);
-
+      micGain = micCtx.createGain(); micGain.gain.value = Number(boostSlider.value);
       const comp = micCtx.createDynamicsCompressor();
-      comp.threshold.value = -32;
-      comp.knee.value = 20;
-      comp.ratio.value = 5;
-
-      analyser = micCtx.createAnalyser();
-      analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0.55;
-
-      src.connect(micGain);
-      micGain.connect(comp);
-      comp.connect(analyser);
+      comp.threshold.value = -32; comp.knee.value = 20; comp.ratio.value = 5;
+      analyser = micCtx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.55;
+      src.connect(micGain); micGain.connect(comp); comp.connect(analyser);
       micStatus.textContent = `Mic: ${Math.round(micCtx.sampleRate / 1000)}kHz`;
     }
 
     function detectPolyphonicNotes() {
       if (!analyser || !micCtx) return [];
-      const td = new Float32Array(analyser.fftSize);
-      const fd = new Float32Array(analyser.frequencyBinCount);
-      analyser.getFloatTimeDomainData(td);
-      analyser.getFloatFrequencyData(fd);
-
+      const td = new Float32Array(analyser.fftSize), fd = new Float32Array(analyser.frequencyBinCount);
+      analyser.getFloatTimeDomainData(td); analyser.getFloatFrequencyData(fd);
       let peak = 0, sumSq = 0;
-      for (let i = 0; i < td.length; i++) {
-        const a = Math.abs(td[i]);
-        if (a > peak) peak = a;
-        sumSq += td[i] * td[i];
-      }
+      for (let i = 0; i < td.length; i++) { const a = Math.abs(td[i]); if (a > peak) peak = a; sumSq += td[i] * td[i]; }
       const rms = Math.sqrt(sumSq / td.length);
       meterFill.style.width = `${Math.min(100, rms * 260)}%`;
       clipBadge.style.display = peak >= 0.98 ? 'inline-block' : 'none';
+      if (rms < Number(gateSlider.value)) return [];
 
-      const gate = Number(gateSlider.value);
-      if (rms < gate) return [];
-
-      // Relative peak-picking in dB to suppress room noise & overtones
       let maxDb = -120;
-      const binHz = (micCtx.sampleRate / 2) / fd.length;
-      const candidates = [];
+      const binHz = (micCtx.sampleRate / 2) / fd.length, candidates = [];
       for (let i = 6; i < fd.length - 2; i++) {
-        const f = i * binHz;
+        const f = i * binHz, db = fd[i];
         if (f < 65 || f > 2000) continue;
-        const db = fd[i];
         if (db > maxDb) maxDb = db;
-        if (db > fd[i - 1] && db >= fd[i + 1] && db > -68) {
-          candidates.push({ midi: Math.round(freqToMidiFloat(f)), db });
-        }
+        if (db > fd[i - 1] && db >= fd[i + 1] && db > -68) candidates.push({ midi: Math.round(freqToMidiFloat(f)), db });
       }
-      const floorDb = Math.max(-68, maxDb - 18); // keep only strong peaks relative to loudest note
-      const bestByMidi = new Map();
+      const floorDb = Math.max(-68, maxDb - 18), bestByMidi = new Map();
       for (const c of candidates) {
         if (c.db < floorDb) continue;
         const prev = bestByMidi.get(c.midi);
         if (!prev || c.db > prev.db) bestByMidi.set(c.midi, c);
       }
-
-      const sorted = [...bestByMidi.values()].sort((a, b) => b.db - a.db);
-      const kept = [];
+      const sorted = [...bestByMidi.values()].sort((a, b) => b.db - a.db), kept = [];
       for (const n of sorted) {
-        const isOvertone = kept.some(k => {
-          const diff = n.midi - k.midi;
-          return (diff === 12 || diff === 19 || diff === 24 || diff === 28 || diff === 31) && k.db >= n.db - 2;
-        });
+        const isOvertone = kept.some(k => [12, 19, 24, 28, 31].includes(n.midi - k.midi) && k.db >= n.db - 2);
         if (!isOvertone) kept.push(n);
       }
       return kept.slice(0, 4).map(n => n.midi);
     }
 
-    // --- Main Loop + Wait Mode ---
     function tick(ts) {
       if (!state.lastFrameTs) state.lastFrameTs = ts;
       const dtSec = Math.min(0.05, (ts - state.lastFrameTs) / 1000);
       state.lastFrameTs = ts;
 
-      const detected = detectPolyphonicNotes();
-      const nextHeard = new Set();
+      const detected = detectPolyphonicNotes(), nextHeard = new Set();
       for (const m of detected) {
         const count = (state.heardHistory.get(m) || 0) + 1;
         state.heardHistory.set(m, count);
-        if (count >= 2) nextHeard.add(m); // debounce 1-frame glitches
+        if (count >= 2) nextHeard.add(m);
       }
       for (const [m, count] of [...state.heardHistory.entries()]) {
         if (!detected.includes(m)) {
@@ -662,142 +565,86 @@
       }
       state.heardSet = nextHeard;
       heardNotesEl.textContent = state.heardSet.size
-        ? `Heard: ${[...state.heardSet].sort((a,b)=>a-b).map(midiToName).join(', ')}`
-        : 'Heard: —';
+        ? `Heard: ${[...state.heardSet].sort((a,b)=>a-b).map(midiToName).join(', ')}` : 'Heard: —';
 
-      state.waitingNotes = [];
-      state.activeVisual.clear();
-
+      state.waitingNotes = []; state.activeVisual.clear();
       if (state.playing) {
-        const activeNotes = state.notes.filter(n => n.time <= state.currentTime && n.time + n.duration >= state.currentTime);
-        for (const n of activeNotes) state.activeVisual.set(n.midi, n.hand);
-
-        // Check Wait Mode
+        for (const n of state.notes) {
+          if (n.time <= state.currentTime && n.time + n.duration >= state.currentTime) state.activeVisual.set(n.midi, n.hand);
+        }
         const waitCandidates = state.notes.filter(n => {
           const mode = n.hand === 'rh' ? state.rhMode : state.lhMode;
           return mode === 'wait' && !state.triggeredNoteIds.has(n.id) && n.time <= state.currentTime + 0.04;
         });
-
-        let blockedByWait = false;
+        let blocked = false;
         if (waitCandidates.length > 0) {
           state.waitingNotes = waitCandidates;
-          const allHeard = waitCandidates.every(n => state.heardSet.has(n.midi));
-          if (allHeard) {
-            for (const n of waitCandidates) {
-              state.triggeredNoteIds.add(n.id);
-              playPianoNote(n.midi, Math.min(n.duration, 0.8));
-            }
-          } else {
-            blockedByWait = true;
-          }
+          if (waitCandidates.every(n => state.heardSet.has(n.midi))) {
+            for (const n of waitCandidates) { state.triggeredNoteIds.add(n.id); playPianoNote(n.midi, Math.min(n.duration, 0.8)); }
+          } else blocked = true;
         }
-
-        document.getElementById('waitBanner').style.display = blockedByWait ? 'block' : 'none';
-
-        if (!blockedByWait) {
+        document.getElementById('waitBanner').style.display = blocked ? 'block' : 'none';
+        if (!blocked) {
           state.currentTime += dtSec * state.tempo;
           for (const n of state.notes) {
             if (!state.triggeredNoteIds.has(n.id) && n.time <= state.currentTime) {
               state.triggeredNoteIds.add(n.id);
-              const mode = n.hand === 'rh' ? state.rhMode : state.lhMode;
-              if (mode === 'auto') playPianoNote(n.midi, Math.min(n.duration, 0.9));
+              if ((n.hand === 'rh' ? state.rhMode : state.lhMode) === 'auto') playPianoNote(n.midi, Math.min(n.duration, 0.9));
             }
           }
           if (state.metronome) {
             const beat = Math.floor(state.currentTime / 0.55);
-            if (beat !== state.lastMetroBeat) {
-              state.lastMetroBeat = beat;
-              playMetroClick();
-            }
+            if (beat !== state.lastMetroBeat) { state.lastMetroBeat = beat; playMetroClick(); }
           }
-          if (state.currentTime >= state.duration) {
-            state.playing = false;
-            document.getElementById('btnPlay').textContent = 'Play';
-          }
+          if (state.currentTime >= state.duration) { state.playing = false; document.getElementById('btnPlay').textContent = 'Play'; }
         }
-      } else {
-        document.getElementById('waitBanner').style.display = 'none';
-      }
+      } else document.getElementById('waitBanner').style.display = 'none';
 
       document.getElementById('seekSlider').value = state.duration ? (state.currentTime / state.duration) * 100 : 0;
       document.getElementById('timeCur').textContent = fmtTime(state.currentTime);
       document.getElementById('timeDur').textContent = fmtTime(state.duration);
-
-      drawFalling();
-      syncKeyHighlights();
+      drawFalling(); syncKeyHighlights();
       requestAnimationFrame(tick);
     }
 
     function loadNotes(notes) {
       state.notes = notes;
       state.duration = notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0) + 1;
-      state.currentTime = 0;
-      state.triggeredNoteIds.clear();
+      state.currentTime = 0; state.triggeredNoteIds.clear();
       const midis = notes.map(n => n.midi);
-      state.minMidi = midis.length ? Math.max(21, Math.min(...midis) - 3) : 45;
-      state.maxMidi = midis.length ? Math.min(108, Math.max(...midis) + 3) : 84;
+      // Keep a comfortable 3-octave span around the piece so every key stays large and visible on 13" iPad Pro
+      const lo = midis.length ? Math.min(...midis) : 48;
+      const hi = midis.length ? Math.max(...midis) : 84;
+      state.minMidi = Math.max(21, Math.min(48, lo - 2));
+      state.maxMidi = Math.min(108, Math.max(84, hi + 2));
       buildKeyboard();
     }
 
-    // --- Controls ---
-    document.getElementById('btnPlay').onclick = () => {
-      ensureAudio();
-      state.playing = !state.playing;
-      document.getElementById('btnPlay').textContent = state.playing ? 'Pause' : 'Play';
-    };
-    document.getElementById('btnStop').onclick = () => {
-      state.playing = false;
-      state.currentTime = 0;
-      state.triggeredNoteIds.clear();
-      document.getElementById('btnPlay').textContent = 'Play';
-    };
+    document.getElementById('btnPlay').onclick = () => { ensureAudio(); state.playing = !state.playing; document.getElementById('btnPlay').textContent = state.playing ? 'Pause' : 'Play'; };
+    document.getElementById('btnStop').onclick = () => { state.playing = false; state.currentTime = 0; state.triggeredNoteIds.clear(); document.getElementById('btnPlay').textContent = 'Play'; };
     document.getElementById('btnDemo').onclick = () => loadNotes(buildDemoWaltz());
     document.getElementById('midiFile').onchange = async e => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      try {
-        const parsed = parseMidiBuffer(await f.arrayBuffer());
-        if (parsed.length) loadNotes(parsed);
-        else alert('No notes found in that MIDI file.');
-      } catch (err) {
-        alert(err.message || 'Failed to parse MIDI.');
-      }
+      const f = e.target.files?.[0]; if (!f) return;
+      try { const p = parseMidiBuffer(await f.arrayBuffer()); if (p.length) loadNotes(p); else alert('No notes found.'); }
+      catch (err) { alert(err.message || 'Failed to parse MIDI.'); }
     };
-    const cycleMode = (key, btnId, prefix) => {
-      state[key] = MODES[(MODES.indexOf(state[key]) + 1) % MODES.length];
-      document.getElementById(btnId).textContent = `${prefix}: ${MODE_LABELS[state[key]]}`;
-    };
+    const cycleMode = (k, id, p) => { state[k] = MODES[(MODES.indexOf(state[k]) + 1) % MODES.length]; document.getElementById(id).textContent = `${p}: ${MODE_LABELS[state[k]]}`; };
     document.getElementById('btnRH').onclick = () => cycleMode('rhMode', 'btnRH', 'RH');
     document.getElementById('btnLH').onclick = () => cycleMode('lhMode', 'btnLH', 'LH');
     document.getElementById('btnSplitMode').onclick = () => {
       state.splitByTrack = !state.splitByTrack;
       document.getElementById('btnSplitMode').textContent = `Split: ${state.splitByTrack ? 'Track' : 'Pitch'}`;
-      for (const n of state.notes) {
-        n.hand = state.splitByTrack && n.track !== undefined ? (n.track === 0 ? 'lh' : 'rh') : (n.midi < state.splitMidi ? 'lh' : 'rh');
-      }
+      for (const n of state.notes) n.hand = state.splitByTrack && n.track !== undefined ? (n.track === 0 ? 'lh' : 'rh') : (n.midi < state.splitMidi ? 'lh' : 'rh');
     };
     document.getElementById('btnLabels').onclick = () => {
       state.labels = !state.labels;
       document.getElementById('kbWrap').classList.toggle('hide-labels', !state.labels);
       document.getElementById('btnLabels').textContent = `Labels: ${state.labels ? 'ON' : 'OFF'}`;
     };
-    document.getElementById('btnMetro').onclick = () => {
-      state.metronome = !state.metronome;
-      document.getElementById('btnMetro').textContent = `Metro: ${state.metronome ? 'ON' : 'OFF'}`;
-    };
-    document.getElementById('splitSlider').oninput = e => {
-      state.splitMidi = Number(e.target.value);
-      document.getElementById('splitVal').textContent = midiToName(state.splitMidi);
-      for (const n of state.notes) n.hand = n.midi < state.splitMidi ? 'lh' : 'rh';
-    };
-    document.getElementById('tempoSlider').oninput = e => {
-      state.tempo = Number(e.target.value);
-      document.getElementById('tempoVal').textContent = `${Math.round(state.tempo * 100)}%`;
-    };
-    document.getElementById('seekSlider').oninput = e => {
-      state.currentTime = (Number(e.target.value) / 100) * state.duration;
-      state.triggeredNoteIds = new Set(state.notes.filter(n => n.time < state.currentTime).map(n => n.id));
-    };
+    document.getElementById('btnMetro').onclick = () => { state.metronome = !state.metronome; document.getElementById('btnMetro').textContent = `Metro: ${state.metronome ? 'ON' : 'OFF'}`; };
+    document.getElementById('splitSlider').oninput = e => { state.splitMidi = Number(e.target.value); document.getElementById('splitVal').textContent = midiToName(state.splitMidi); for (const n of state.notes) n.hand = n.midi < state.splitMidi ? 'lh' : 'rh'; };
+    document.getElementById('tempoSlider').oninput = e => { state.tempo = Number(e.target.value); document.getElementById('tempoVal').textContent = `${Math.round(state.tempo * 100)}%`; };
+    document.getElementById('seekSlider').oninput = e => { state.currentTime = (Number(e.target.value) / 100) * state.duration; state.triggeredNoteIds = new Set(state.notes.filter(n => n.time < state.currentTime).map(n => n.id)); };
     document.getElementById('btnMic').onclick = enableMic;
     document.getElementById('btnResume').onclick = () => ensureAudio();
 

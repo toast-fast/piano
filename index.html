@@ -897,6 +897,13 @@ const blockedNotes=new Uint8Array(128);
 const onsetCounts=new Uint8Array(128);
 const releaseCounts=new Uint8Array(128);
 const frameDetected=new Uint8Array(128);
+const noteEnergy=new Float32Array(128);
+const notePeakEnergy=new Float32Array(128);
+const noteMinEnergy=new Float32Array(128);
+const notePrevEnergy=new Float32Array(128);
+const noteDecayed=new Uint8Array(128);
+const noteConsumedAt=new Float64Array(128);
+const MIN_DETECT_MIDI=21,MAX_DETECT_MIDI=108;
 const ONSET_FRAMES=2;
 const HARMONIC_WEIGHTS=[0,1,.78,.88,.32,.16,.12,.08,.06];
 const calibration={start:0,count:0,sum:0,max:0,values:new Float32Array(512)};
@@ -904,14 +911,16 @@ const calibration={start:0,count:0,sum:0,max:0,values:new Float32Array(512)};
 function clearMicDetection() {
   state.micHeardSet.clear();
   onsetCounts.fill(0);releaseCounts.fill(0);frameDetected.fill(0);
+  noteEnergy.fill(0);notePeakEnergy.fill(0);noteMinEnergy.fill(0);
+  notePrevEnergy.fill(0);noteDecayed.fill(0);noteConsumedAt.fill(0);
   state.consumedMic.clear();
 }
 
 function extractPeaks(data,binHz) {
   peakCount=0;
   let max=0;
-  const first=Math.max(2,Math.floor(30/binHz));
-  const last=Math.min(BIN_COUNT-2,Math.ceil(Math.min(8000,micCtx.sampleRate/2-2*binHz)/binHz));
+  const first=Math.max(2,Math.floor(24/binHz));
+  const last=Math.min(BIN_COUNT-2,Math.ceil(Math.min(9000,micCtx.sampleRate/2-2*binHz)/binHz));
   for(let i=first;i<=last;i++)if(data[i]>max)max=data[i];
   if(max<=0)return 0;
   const floor=Math.max(1e-7,max*.025);
@@ -928,12 +937,13 @@ function extractPeaks(data,binHz) {
     const amp=Math.exp(mid-.25*(a-c)*delta);
     // Reject broad, weak noise peaks while retaining tonal peaks.
     let local=0,count=0;
-    for(let d=3;d<=8;d++) {
+    const dMin=i<28?2:3,dMax=i<28?4:8;
+    for(let d=dMin;d<=dMax;d++) {
       if(i-d>=0){local+=data[i-d];count++;}
       if(i+d<BIN_COUNT){local+=data[i+d];count++;}
     }
     local=count?local/count:0;
-    if(b<local*1.35)continue;
+    if(b<local*(i<28?1.15:1.35))continue;
     peakBin[peakCount]=i;
     peakFreq[peakCount]=(i+delta)*binHz;
     peakAmp[peakCount]=Math.max(b,Math.min(amp,b*2));
@@ -959,29 +969,34 @@ function scoreCandidates(data,binHz) {
   scores.fill(0);fundamentals.fill(0);support.fill(0);candidateFreq.fill(0);
   const max=extractPeaks(data,binHz);
   if(!max)return 0;
-  for(let m=28;m<=96;m++) {
+  for(let m=MIN_DETECT_MIDI;m<=MAX_DETECT_MIDI;m++) {
     const f0=midiToFreq(m);
-    const p=peakNear(f0,.45);
+    const tol=m<36?.65:.45;
+    const p=peakNear(f0,tol);
     const h1=p>=0?peakAmp[p]:0;
     // Use the measured fundamental to locate slightly detuned harmonic series.
     const base=p>=0?peakFreq[p]:f0;
-    let h2=0,h3=0,h4=0;
-    let q=peakNear(base*2,.42);if(q>=0)h2=peakAmp[q];
-    q=peakNear(base*3,.42);if(q>=0)h3=peakAmp[q];
-    q=peakNear(base*4,.42);if(q>=0)h4=peakAmp[q];
+    let h2=0,h3=0,h4=0,h5=0;
+    const hTol=m<36?.48:.42;
+    let q=peakNear(base*2,hTol);if(q>=0)h2=peakAmp[q];
+    q=peakNear(base*3,hTol);if(q>=0)h3=peakAmp[q];
+    q=peakNear(base*4,hTol);if(q>=0)h4=peakAmp[q];
+    if(m<=48){q=peakNear(base*5,hTol);if(q>=0)h5=peakAmp[q];}
 
-    const strongest=Math.max(h1,h2,h3,h4);
+    const strongest=Math.max(h1,h2,h3,h4,h5);
     if(strongest<max*.08)continue;
     const missing=h1<Math.max(max*.035,strongest*.12);
     if(missing) {
-      // Low piano strings can have a weak fundamental. Require both the
-      // second and third harmonics, which together identify the lower pitch.
-      if(m>60||h2<max*.18||h3<max*.18||h3<h2*.22)continue;
+      // Low piano strings on small speakers can have a weak or absent fundamental
+      // (and below E2 even h2 can roll off). Require strong upper harmonic series.
+      const standardLow=m<=60&&h2>=max*.18&&h3>=max*.18&&h3>=h2*.22;
+      const deepBass=m<=40&&h3>=max*.18&&h4>=max*.18&&(h2>=max*.05||h5>=max*.18);
+      if(!standardLow&&!deepBass)continue;
     }
-    let score=h1+HARMONIC_WEIGHTS[2]*h2+HARMONIC_WEIGHTS[3]*h3+HARMONIC_WEIGHTS[4]*h4;
+    let score=h1+HARMONIC_WEIGHTS[2]*h2+HARMONIC_WEIGHTS[3]*h3+HARMONIC_WEIGHTS[4]*h4+(m<=48?HARMONIC_WEIGHTS[5]*h5:0);
     // A lone upper harmonic should not outrank a lower note that explains
     // an additional odd harmonic.
-    if(h1>0&&h2===0&&h3===0&&h4===0)score=h1;
+    if(h1>0&&h2===0&&h3===0&&h4===0&&h5===0)score=h1;
     if(missing) {
       // Infer a missing fundamental only when this lower pitch explains
       // nearly all of the spectrum. Otherwise the peaks are likely a chord.
@@ -991,14 +1006,14 @@ function scoreCandidates(data,binHz) {
         if(a<max*.15)continue;
         total+=a;
         const ratio=peakFreq[q]/f0, h=Math.round(ratio);
-        if(h>=1&&h<=12&&Math.abs(12*Math.log2(ratio/h))<.45)explained+=a;
+        if(h>=1&&h<=12&&Math.abs(12*Math.log2(ratio/h))<.48)explained+=a;
       }
       if(!total||explained/total<.85)continue;
       score*=.96;
     }
     scores[m]=score;
     fundamentals[m]=h1;
-    support[m]=h2+h3+h4;
+    support[m]=h2+h3+h4+h5;
     candidateFreq[m]=base;
   }
   return max;
@@ -1035,7 +1050,7 @@ function subtractHarmonics(m,binHz) {
       const upper=Math.round(freqToMidiFloat(actual));
       const odd=peakNear(actual*3,.35);
       let independent=false;
-      if(upper>=28&&upper<=96&&odd>=0) {
+      if(upper>=MIN_DETECT_MIDI&&upper<=MAX_DETECT_MIDI&&odd>=0) {
         const oddFreq=peakFreq[odd];
         // The upper note's third harmonic must not belong to the lower series.
         const ratio=oddFreq/f0;
@@ -1054,7 +1069,7 @@ function subtractHarmonics(m,binHz) {
   const intervals=[12,19,24,28,31,34,36];
   for(let i=0;i<intervals.length;i++) {
     const upper=m+intervals[i];
-    if(upper>96)continue;
+    if(upper>MAX_DETECT_MIDI)continue;
     // Leave independently supported residual notes available.
     const p=peakNear(midiToFreq(upper),.45);
     if(p<0){blockedNotes[upper]=1;continue;}
@@ -1065,7 +1080,7 @@ function subtractHarmonics(m,binHz) {
   }
 }
 
-let initialPeak=0;
+let initialPeak=0,onsetRatio=1;
 function detectionLimit() {
   if(state.detectionMode==='single')return 1;
   if(state.detectionMode==='chord')return 3;
@@ -1092,9 +1107,18 @@ function detectPolyphonicNotes() {
     sumSq+=v*v;
   }
   const rms=Math.sqrt(sumSq/tdBuf.length);
+  // Short-window attack ratio (last ~21ms vs preceding ~43ms at 48kHz) catches
+  // repeated strikes even while the previous note's decay still fills the 170ms FFT.
+  let recentSq=0,priorSq=0;
+  const recentLen=1024,priorLen=2048,end=tdBuf.length;
+  for(let i=end-recentLen;i<end;i++){const v=tdBuf[i];recentSq+=v*v;}
+  for(let i=end-recentLen-priorLen;i<end-recentLen;i++){const v=tdBuf[i];priorSq+=v*v;}
+  const recentRms=Math.sqrt(recentSq/recentLen);
+  const priorRms=Math.sqrt(priorSq/priorLen);
+  onsetRatio=priorRms>1e-5?recentRms/priorRms:1;
   updateMeters(rms,peak);
   if(state.calibrating){sampleCalibration(rms);return detectedNotes;}
-  if(isDucked()||rms<state.gate)return detectedNotes;
+  if(isDucked()||rms<state.gate){noteEnergy.fill(0);return detectedNotes;}
 
   for(let i=0;i<BIN_COUNT;i++) {
     const db=fdBuf[i];
@@ -1109,10 +1133,10 @@ function detectPolyphonicNotes() {
 
   for(let iteration=0;iteration<limit;iteration++) {
     const max=scoreCandidates(residual,binHz);
-    if(!max)break;
-    if(iteration===0)initialPeak=max;
+    if(!max){if(iteration===0)noteEnergy.fill(0);break;}
+    if(iteration===0){initialPeak=max;noteEnergy.set(scores);}
     let best=-1,bestScore=0;
-    for(let m=28;m<=96;m++) {
+    for(let m=MIN_DETECT_MIDI;m<=MAX_DETECT_MIDI;m++) {
       if(blockedNotes[m]||scores[m]<=0)continue;
       if(iteration>0) {
         const strength=Math.max(fundamentals[m],m<=60?Math.min(support[m]*.5,scores[m]):0);
@@ -1127,15 +1151,16 @@ function detectPolyphonicNotes() {
     // overtones and that lower note has independent harmonic evidence.
     if(iteration===0) {
       let lower=-1;
-      for(let k=28;k<best;k++) {
+      for(let k=MIN_DETECT_MIDI;k<best;k++) {
         if(scores[k]<=0||blockedNotes[k])continue;
         const ratio=midiToFreq(best)/midiToFreq(k);
         const h=Math.round(ratio);
-        if(h<2||h>6||Math.abs(12*Math.log2(ratio/h))>.4)continue;
+        if(h<2||h>6||Math.abs(12*Math.log2(ratio/h))>.45)continue;
         const fk=midiToFreq(k);
-        const p1=peakNear(fk,.4),p2=peakNear(fk*2,.4),p3=peakNear(fk*3,.4);
-        const a1=p1>=0?peakAmp[p1]:0,a2=p2>=0?peakAmp[p2]:0,a3=p3>=0?peakAmp[p3]:0;
-        if(a3>initialPeak*.2&&(a1>initialPeak*.15||(k<=60&&a2>initialPeak*.2))&&scores[k]>=bestScore*.72) {
+        const p1=peakNear(fk,k<36?.65:.4),p2=peakNear(fk*2,.45),p3=peakNear(fk*3,.45),p4=peakNear(fk*4,.45);
+        const a1=p1>=0?peakAmp[p1]:0,a2=p2>=0?peakAmp[p2]:0,a3=p3>=0?peakAmp[p3]:0,a4=p4>=0?peakAmp[p4]:0;
+        const hasLowEvidence=a1>initialPeak*.15||(k<=60&&a2>initialPeak*.2)||(k<=40&&a3>initialPeak*.2&&a4>initialPeak*.2);
+        if(a3>initialPeak*.2&&hasLowEvidence&&scores[k]>=bestScore*.72) {
           // Avoid replacing a chord tone with an unsupported subharmonic.
           if(lower<0||scores[k]>scores[lower])lower=k;
         }
@@ -1149,22 +1174,55 @@ function detectPolyphonicNotes() {
   return detectedNotes;
 }
 
+function consumeMicNote(m) {
+  state.consumedMic.add(m);
+  noteConsumedAt[m]=nowMs();
+  const e=noteEnergy[m];
+  notePeakEnergy[m]=e;
+  noteMinEnergy[m]=e;
+  noteDecayed[m]=0;
+}
+
 function updateMicDebounce(detected) {
   frameDetected.fill(0);
   for(let i=0;i<detected.length;i++)frameDetected[detected[i]]=1;
+  const now=nowMs();
   for(let m=0;m<128;m++) {
+    const e=noteEnergy[m];
     if(frameDetected[m]) {
       releaseCounts[m]=0;
       if(onsetCounts[m]<255)onsetCounts[m]++;
       if(onsetCounts[m]>=ONSET_FRAMES)state.micHeardSet.add(m);
+      if(state.micHeardSet.has(m)&&state.consumedMic.has(m)) {
+        if(!noteDecayed[m]) {
+          if(e>notePeakEnergy[m]){notePeakEnergy[m]=e;noteMinEnergy[m]=e;}
+          else if(notePeakEnergy[m]>0&&e<notePeakEnergy[m]*.95){noteDecayed[m]=1;noteMinEnergy[m]=e;}
+        } else if(e<noteMinEnergy[m]) {
+          noteMinEnergy[m]=e;
+        }
+        const elapsed=now-noteConsumedAt[m];
+        const spectralReattack=noteDecayed[m]&&noteMinEnergy[m]>0&&e>=noteMinEnergy[m]*1.14&&e>notePrevEnergy[m];
+        const transientReattack=onsetRatio>=1.35&&e>=notePrevEnergy[m]*.95;
+        if(elapsed>=120&&(spectralReattack||transientReattack)) {
+          state.consumedMic.delete(m);
+          noteConsumedAt[m]=now;
+          notePeakEnergy[m]=e;
+          noteMinEnergy[m]=e;
+          noteDecayed[m]=0;
+        }
+      }
     } else {
       onsetCounts[m]=0;
       if(state.micHeardSet.has(m)) {
         releaseCounts[m]++;
         if(releaseCounts[m]>=2){state.micHeardSet.delete(m);releaseCounts[m]=0;}
       }
-      if(!state.micHeardSet.has(m))state.consumedMic.delete(m);
+      if(!state.micHeardSet.has(m)) {
+        state.consumedMic.delete(m);
+        notePeakEnergy[m]=0;noteMinEnergy[m]=0;noteDecayed[m]=0;
+      }
     }
+    notePrevEnergy[m]=e;
   }
 }
 
@@ -1208,8 +1266,8 @@ async function enableMic() {
     if(generation!==micGeneration){stream.getTracks().forEach(t=>t.stop());return false;}
     micCtx=audioCtx;
     micSource=micCtx.createMediaStreamSource(stream);
-    micHigh=micCtx.createBiquadFilter();micHigh.type='highpass';micHigh.frequency.value=55;micHigh.Q.value=.7;
-    micLow=micCtx.createBiquadFilter();micLow.type='lowpass';micLow.frequency.value=2400;micLow.Q.value=.7;
+    micHigh=micCtx.createBiquadFilter();micHigh.type='highpass';micHigh.frequency.value=24;micHigh.Q.value=.7;
+    micLow=micCtx.createBiquadFilter();micLow.type='lowpass';micLow.frequency.value=7000;micLow.Q.value=.7;
     micGain=micCtx.createGain();micGain.gain.value=state.boost;
     analyser=micCtx.createAnalyser();analyser.fftSize=FFT_SIZE;analyser.smoothingTimeConstant=.18;
     tdBuf=new Float32Array(8192);fdBuf=new Float32Array(4096);
@@ -1748,7 +1806,7 @@ function completeWaiting(skip=false) {
     const n=group[i];
     state.triggeredNoteIds.add(n.id);
     if(!skip) {
-      if(state.micHeardSet.has(n.midi))state.consumedMic.add(n.midi);
+      if(state.micHeardSet.has(n.midi))consumeMicNote(n.midi);
       if(!state.silent&&!state.touchHeldSet.has(n.midi))playPianoNote(n.midi,Math.min(n.duration/state.tempo,.8),n.vel,false);
     }
   }
@@ -1847,7 +1905,7 @@ function advancePlayback(dtSec) {
     for(let i=0;i<upcoming.length;i++) {
       const n=upcoming[i];
       state.triggeredNoteIds.add(n.id);
-      if(state.micHeardSet.has(n.midi))state.consumedMic.add(n.midi);
+      if(state.micHeardSet.has(n.midi))consumeMicNote(n.midi);
       if(!state.silent&&!state.touchHeldSet.has(n.midi))playPianoNote(n.midi,Math.min(n.duration/state.tempo,.8),n.vel,false);
     }
     advanceCursor();

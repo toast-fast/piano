@@ -123,6 +123,19 @@
     .key-white.heard, .key-black.heard { outline:3px solid #fbbf24; outline-offset:-3px; }
     .key-white.pressed, .key-black.pressed { background:linear-gradient(180deg,#d97706,#fbbf24); color:#211703; box-shadow:inset 0 5px 10px rgba(0,0,0,.3); filter:brightness(.96); }
     .hide-labels .key-white, .hide-labels .key-black { color:transparent; }
+    .stage.sheet-view .hit-line { display:none; }
+    .show-kb-names.hide-labels .key-white { color:#334155; }
+    .show-kb-names.hide-labels .key-black { color:#e2e8f0; }
+    .finger-num {
+      position:absolute; top:8px; left:50%; transform:translateX(-50%);
+      min-width:24px; height:24px; padding:0 5px; border-radius:999px;
+      display:flex; align-items:center; justify-content:center;
+      font-size:14px; font-weight:800; line-height:1; pointer-events:none;
+      background:#fbbf24; color:#211703; box-shadow:0 1px 4px rgba(0,0,0,.35);
+    }
+    .key-black .finger-num { top:6px; min-width:20px; height:20px; font-size:12px; }
+    .finger-num.lh { background:#bfdbfe; color:#0b1f44; }
+    .finger-num.rh { background:#bbf7d0; color:#052e16; }
     @keyframes pulse { from { filter:brightness(1); } to { filter:brightness(1.12); } }
     .timeline { display:flex; align-items:center; gap:14px; min-height:64px; padding:6px 18px; background:var(--panel); border-top:1px solid var(--border); font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
     .scrubber { position:relative; flex:1; height:48px; }
@@ -327,6 +340,29 @@
       </section>
 
       <section class="settings-section">
+        <h3>View &amp; Learning</h3>
+        <div class="setting">
+          <div class="setting-row"><span>View</span></div>
+          <div class="segmented" id="viewOptions" role="group" aria-label="View">
+            <button type="button" data-view="falling" aria-pressed="true">Falling Notes</button>
+            <button type="button" data-view="sheet" aria-pressed="false">Sheet Music</button>
+          </div>
+          <p class="help">Sheet Music shows scrolling grand-staff notation with a playhead line, like a reading lesson.</p>
+        </div>
+        <div class="setting">
+          <button id="btnSheetNames" class="toggle" type="button" role="switch" aria-checked="false"><span>Note Names on Sheet</span><span class="switch"></span></button>
+        </div>
+        <div class="setting">
+          <button id="btnFingers" class="toggle" type="button" role="switch" aria-checked="false"><span>Finger Numbers</span><span class="switch"></span></button>
+          <p class="help">Suggested fingering (1 = thumb … 5 = pinky), above right-hand notes, below left-hand notes, and on the next key to play.</p>
+        </div>
+        <div class="setting">
+          <button id="btnKeyboardNames" class="toggle" type="button" role="switch" aria-checked="false"><span>Note Names on Keyboard</span><span class="switch"></span></button>
+          <p class="help">Labels the white keys with their letter, and each C with its octave (for example C4). Works in both views.</p>
+        </div>
+      </section>
+
+      <section class="settings-section">
         <h3>Song &amp; Practice</h3>
         <div class="setting">
           <div class="setting-row"><span>Lead-In</span><span class="value">Changing restarts song</span></div>
@@ -416,7 +452,8 @@ const state = {
   boost:2.5, gate:.003, rms:0,
   loopA:null, loopB:null, loopOn:false,
   consumedMic:new Set(), waitSatisfied:new Set(),
-  calibrating:false, ended:false, editHands:false, handOverrides:new Map(), songKey:'', trackNames:new Map()
+  calibrating:false, ended:false, editHands:false, handOverrides:new Map(), songKey:'', trackNames:new Map(),
+    viewMode:'falling', sheetNoteNames:false, fingerNumbers:false, keyboardNoteNames:false
 };
 function isNoteHeard(midi) {
   return state.touchHeldSet.has(midi) || state.micHeardSet.has(midi);
@@ -1361,14 +1398,14 @@ const meterFill=$('meterFill'),clipBadge=$('clipBadge'),heardNotesEl=$('heardNot
 function buildKeyboard() {
   releaseAllTouches();
   computeKeyGeom();
-  kbEl.innerHTML='';keyEls.clear();
+  kbEl.innerHTML='';keyEls.clear();lastFingerKeySig='';
   for(const [m,g] of keyGeom) {
     const el=document.createElement('div');
     el.className=g.isBlack?'key-black':'key-white';
     el.style.left=g.leftPct+'%';el.style.width=g.widthPct+'%';
     el.dataset.midi=String(m);
     el.setAttribute('role','button');el.setAttribute('aria-label',midiToName(m));
-    el.textContent=midiToName(m);
+    el.textContent=keyboardLabelText(m);
     kbEl.appendChild(el);keyEls.set(m,el);
   }
 }
@@ -1458,6 +1495,747 @@ function syncKeyHighlights() {
   }
 }
 
+// ---------- Sheet Music view and learning helps ----------
+const sheetSkippedIds=new Set();
+const LETTER_OF_PC=[0,0,1,1,2,3,3,4,4,5,5,6];
+const SHARP_PC=new Set([1,3,6,8,10]);
+function diatonicIndex(m){return (Math.floor(m/12)-1)*7+LETTER_OF_PC[m%12];}
+function secToTimingTick(timing,sec) {
+  if(timing.smpte)return timing.smpteSecPerTick>0?sec/timing.smpteSecPerTick:0;
+  const ts=timing.tempos;
+  let lo=0,hi=ts.length-1;
+  while(lo<hi){const mid=(lo+hi+1)>>1;if(ts[mid].sec<=sec+1e-9)lo=mid;else hi=mid-1;}
+  const t=ts[lo];
+  return t.tick+(sec-t.sec)*1e6*timing.ppq/t.usPerBeat;
+}
+// Duration values in quarter notes: sixteenth, eighth, dotted eighth, quarter, dotted quarter, half, dotted half, whole, dotted whole.
+const DUR_VALUES=[
+  {q:.25,base:'sixteenth',dots:0},{q:.5,base:'eighth',dots:0},{q:.75,base:'eighth',dots:1},
+  {q:1,base:'quarter',dots:0},{q:1.5,base:'quarter',dots:1},{q:2,base:'half',dots:0},
+  {q:3,base:'half',dots:1},{q:4,base:'whole',dots:0},{q:6,base:'whole',dots:1}
+];
+function quantizeDurationQ(q) {
+  let best=DUR_VALUES[3],bd=Infinity;
+  for(const d of DUR_VALUES){const diff=Math.abs(d.q-q);if(diff<bd-1e-9){bd=diff;best=d;}}
+  return best;
+}
+let scoreLayout=null,scoreDirty=true;
+function invalidateScore(){scoreDirty=true;}
+
+function buildScoreLayout() {
+  scoreDirty=false;
+  const timing=state.timing||defaultTiming(120,4,4);
+  const ppq=timing.ppq||480;
+  const L={events:[],bars:[],sigs:[],byId:new Map(),ppq,endQ:0};
+  const toQ=t=>secToTimingTick(timing,t-state.timeShift)/ppq;
+  // Time signatures and bar lines from the beat grid (already follows signature changes).
+  for(const s of timing.sigs) {
+    L.sigs.push({q:s.tick/ppq,numerator:s.numerator,denominator:s.denominator});
+  }
+  if(!L.sigs.length)L.sigs.push({q:0,numerator:4,denominator:4});
+  let lastBarQ=-Infinity;
+  for(const b of state.beats) {
+    if(!b.measure)continue;
+    const q=toQ(b.time);
+    if(q<lastBarQ+1e-6)continue;
+    L.bars.push({q,bar:b.bar});lastBarQ=q;
+  }
+  // Notes -> quarter positions, quantized to a sixteenth grid.
+  const items=[];
+  for(const n of state.notes) {
+    const q=toQ(n.time);
+    const endQ=toQ(n.time+n.duration);
+    const qOn=Math.round(q*4)/4;
+    const dur=quantizeDurationQ(Math.max(.0625,endQ-q));
+    items.push({note:n,id:n.id,midi:n.midi,hand:n.hand,q,qOn,durQ:dur.q,base:dur.base,dots:dur.dots,
+      dia:diatonicIndex(n.midi),sharp:SHARP_PC.has(n.midi%12),finger:0,dx:0,event:null});
+  }
+  items.sort((a,b)=>a.qOn-b.qOn||a.midi-b.midi);
+  // Group chords: same hand, same quantized onset.
+  for(const it of items) {
+    const last=L.events[L.events.length-1];
+    if(last&&last.hand===it.hand&&Math.abs(last.qOn-it.qOn)<1e-6){last.notes.push(it);}
+    else L.events.push({hand:it.hand,qOn:it.qOn,q:it.q,notes:[it],stemUp:true,base:it.base,dots:it.dots,durQ:it.durQ,beam:null,voiceShift:0});
+    it.event=L.events[L.events.length-1];
+    L.byId.set(it.id,it);
+  }
+  for(const ev of L.events) {
+    ev.notes.sort((a,b)=>a.midi-b.midi);
+    // Longest duration in the chord decides the stem type.
+    let longest=ev.notes[0];
+    for(const it of ev.notes)if(it.durQ>longest.durQ)longest=it;
+    ev.base=longest.base;ev.dots=longest.dots;ev.durQ=longest.durQ;
+    // Seconds on the same staff position: shift the upper one right.
+    for(let i=1;i<ev.notes.length;i++) {
+      if(ev.notes[i].dia-ev.notes[i-1].dia===1&&!ev.notes[i-1].dx)ev.notes[i].dx=1;
+    }
+  }
+  assignFingers(L,'rh');assignFingers(L,'lh');
+  planBeams(L);
+  const lastNote=items.length?Math.max(...items.map(i=>i.qOn+i.durQ)):0;
+  L.endQ=Math.max(lastBarQ>0?lastBarQ:0,lastNote);
+  // Trailing bar lines up to the end of the last note.
+  if(L.bars.length) {
+    let q=L.bars[L.bars.length-1].q,bar=L.bars[L.bars.length-1].bar,guard=0;
+    while(q<L.endQ-1e-6&&guard++<10000) {
+      const sig=sigAtQ(L,q);
+      q+=sig.numerator*4/sig.denominator;bar++;
+      L.bars.push({q,bar,trailing:true});
+    }
+    L.bars.push({q:q+ (sigAtQ(L,q).numerator*4/sigAtQ(L,q).denominator),bar:bar+1,trailing:true,final:true});
+  }
+  scoreLayout=L;scoreLayoutStamp++;
+  return L;
+}
+function sigAtQ(L,q) {
+  let s=L.sigs[0];
+  for(const x of L.sigs){if(x.q<=q+1e-6)s=x;else break;}
+  return s;
+}
+
+// ---------- Automatic fingering ----------
+// Hand-position model: each finger has a nominal offset (in semitones) from the thumb.
+const FINGER_OFFSET={rh:[0,0,2,4,5.5,7.5],lh:[0,0,-2,-4,-5.5,-7.5]};
+function diaOf(m){return (Math.floor(m/12)-1)*7+LETTER_OF_PC[m%12];}
+const FINGER_DIA={rh:[0,0,1,2,3,4],lh:[0,0,-1,-2,-3,-4]};
+function isBlackKey(m){return SHARP_PC.has(m%12);}
+function chordFingerOptions(count,hand) {
+  // Candidate finger sets for chords, ordered low pitch -> high pitch.
+  const sets=[];
+  const choose=(start,left,acc)=>{
+    if(!left){sets.push(acc.slice());return;}
+    for(let f=start;f<=5;f++){acc.push(f);choose(f+1,left-1,acc);acc.pop();}
+  };
+  if(count>5)return null;
+  choose(1,count,[]);
+  // RH: low note gets the lowest finger number. LH: low note gets the highest finger number.
+  return sets.map(s=>hand==='rh'?s:s.slice().reverse());
+}
+function chordStaticCost(midis,fingers,hand) {
+  let cost=0;
+  const off=FINGER_OFFSET[hand];
+  for(let i=0;i<midis.length;i++) {
+    if(fingers[i]===1&&isBlackKey(midis[i]))cost+=1.2;
+    for(let j=i+1;j<midis.length;j++) {
+      const span=midis[j]-midis[i];
+      const reach=Math.abs(off[fingers[j]]-off[fingers[i]]);
+      const fspan=Math.abs(fingers[j]-fingers[i]);
+      cost+=Math.abs(span-reach)*.6;
+      if(span>reach+4)cost+=(span-reach-4)*2;
+      if(fspan===1&&span>=5)cost+=2;
+    }
+  }
+  return cost;
+}
+function transitionCost(prev,cur,hand) {
+  const off=FINGER_OFFSET[hand];
+  let best=Infinity;
+  for(let i=0;i<prev.midis.length;i++) {
+    for(let j=0;j<cur.midis.length;j++) {
+      const p1=prev.midis[i],f1=prev.fingers[i],p2=cur.midis[j],f2=cur.fingers[j];
+      const d=p2-p1;
+      let c=0;
+      if(d===0) {
+        c=f1===f2?0:1.6;
+      } else {
+        const ascending=d>0,ad=Math.abs(d);
+        // Natural direction: RH fingers rise with pitch, LH fingers fall as pitch rises.
+        const dir=hand==='rh'?(ascending?1:-1):(ascending?-1:1);
+        const df=(f2-f1)*dir; // >0 means fingers moved in the natural direction
+        if(f1===f2) c+=3.0; // same finger on a different key
+        const thumbCross=(f1===1)!==(f2===1);
+        if(thumbCross) {
+          // Thumb under (RH ascending / LH descending) or fingers over the thumb (RH descending / LH ascending).
+          const thumbUnder=hand==='rh'?(ascending&&f2===1)||(!ascending&&f1===1):(ascending&&f1===1)||(!ascending&&f2===1);
+          if(thumbUnder&&ad<=7) {
+            c+=.55;
+            const other=f2===1?f1:f2;
+            if(other===5)c+=.8; // pinky-thumb crossings are rare in scales
+            if(f2===1&&isBlackKey(p2))c+=1.6;
+            if(f1===1&&isBlackKey(p1))c+=.6;
+          } else {
+            // Normal thumb use, e.g. RH thumb to index on the way up.
+            const shift=(diaOf(p2)-FINGER_DIA[hand][f2])-(diaOf(p1)-FINGER_DIA[hand][f1]);
+            c+=Math.abs(shift)*.45;
+            if(df<0)c+=2.2;
+          }
+        } else if(f1!==f2) {
+          if(df<0) c+=2.2+Math.abs(df)*.4; // fingers moving against the pitch direction
+          else {
+            // Natural move: keep the hand in position.
+            const shift=(diaOf(p2)-FINGER_DIA[hand][f2])-(diaOf(p1)-FINGER_DIA[hand][f1]);
+            c+=Math.abs(shift)*.45;
+            if(df>1&&ad<=2)c+=(df-1)*.7; // stepwise motion skips a finger
+            // Stretch or contraction relative to comfortable finger spacing.
+            const reach=Math.abs(off[f2]-off[f1]);
+            if(ad>reach+3)c+=(ad-reach-3)*1.2;
+            if(reach>ad+3)c+=(reach-ad-3)*.8;
+          }
+        }
+        if(f2===1&&isBlackKey(p2)&&!thumbCross)c+=.5;
+        if(ad>=12&&f1!==1&&f2!==1)c-=.3;
+      }
+      if(c<best)best=c;
+    }
+  }
+  // Chord to chord: penalise changing fingers on common tones.
+  if(prev.midis.length>1||cur.midis.length>1) {
+    for(let i=0;i<prev.midis.length;i++) {
+      const j=cur.midis.indexOf(prev.midis[i]);
+      if(j>=0&&cur.fingers[j]!==prev.fingers[i])best+=.6;
+    }
+  }
+  return best===Infinity?0:best;
+}
+function assignFingers(L,hand) {
+  const events=L.events.filter(e=>e.hand===hand);
+  if(!events.length)return;
+  // Split into phrases at rests longer than 2 quarter notes (hand can reposition freely).
+  const phrases=[];
+  let cur=[];
+  for(let i=0;i<events.length;i++) {
+    if(cur.length) {
+      const prev=cur[cur.length-1];
+      if(events[i].qOn-(prev.qOn+prev.durQ)>2){phrases.push(cur);cur=[];}
+    }
+    cur.push(events[i]);
+  }
+  if(cur.length)phrases.push(cur);
+  for(const phrase of phrases)fingerPhrase(phrase,hand);
+}
+function fingerPhrase(events,hand) {
+  const options=events.map(ev=>{
+    const midis=ev.notes.map(n=>n.midi);
+    if(midis.length===1)return [1,2,3,4,5].map(f=>[f]);
+    const sets=chordFingerOptions(midis.length,hand);
+    if(sets)return sets;
+    // More than 5 notes: repeat outer fingers.
+    return [midis.map((_,i)=>hand==='rh'?Math.min(5,i+1):Math.max(1,5-i))];
+  });
+  const statics=events.map((ev,i)=>options[i].map(f=>chordStaticCost(ev.notes.map(n=>n.midi),f,hand)));
+  const startCost=options[0].map((f,k)=>{
+    let c=statics[0][k];
+    // Gentle preference for a natural starting position.
+    if(events[0].notes.length===1) {
+      const first=events[0].notes[0].midi;
+      let nextM=first;
+      for(let q=1;q<events.length&&nextM===first;q++)nextM=events[q].notes[events[q].notes.length-1].midi;
+      const rising=nextM>=first;
+      // Start on the thumb when the line moves away from it, otherwise on the pinky.
+      const wantThumb=hand==='rh'?rising:!rising;
+      c+=wantThumb?(f[0]===1?0:f[0]===5?.5:.35):(f[0]===5?0:f[0]===1?.5:.35);
+    }
+    return c;
+  });
+  let costs=startCost;
+  const back=[];
+  for(let i=1;i<events.length;i++) {
+    const prevM=events[i-1].notes.map(n=>n.midi),curM=events[i].notes.map(n=>n.midi);
+    const next=options[i].map(()=>Infinity),bp=options[i].map(()=>0);
+    for(let k=0;k<options[i].length;k++) {
+      for(let p=0;p<options[i-1].length;p++) {
+        const c=costs[p]+transitionCost({midis:prevM,fingers:options[i-1][p]},{midis:curM,fingers:options[i][k]},hand);
+        if(c<next[k]){next[k]=c;bp[k]=p;}
+      }
+      next[k]+=statics[i][k];
+    }
+    back.push(bp);
+    costs=next;
+  }
+  // Phrase ending: finish an ascending RH / descending LH run on the pinky, and the opposite direction on the thumb.
+  if(events.length>1&&events[events.length-1].notes.length===1) {
+    const lastM=events[events.length-1].notes[0].midi,prevM=events[events.length-2].notes[events[events.length-2].notes.length-1].midi;
+    if(lastM!==prevM) {
+      const rising=lastM>prevM;
+      const wantFive=hand==='rh'?rising:!rising;
+      costs=costs.map((c,k)=>c+(options[options.length-1][k].length===1?(wantFive?(options[options.length-1][k][0]===5?0:.9):(options[options.length-1][k][0]===1?0:.6)):0));
+    }
+  }
+  let k=0;
+  for(let j=1;j<costs.length;j++)if(costs[j]<costs[k])k=j;
+  for(let i=events.length-1;i>=0;i--) {
+    const f=options[i][k];
+    events[i].notes.forEach((n,idx)=>{n.finger=f[idx];});
+    if(i>0)k=back[i-1][k];
+  }
+}
+
+// ---------- Beams ----------
+function planBeams(L) {
+  for(const hand of ['rh','lh']) {
+    const evs=L.events.filter(e=>e.hand===hand);
+    let run=[];
+    const flush=()=>{
+      if(run.length>=2) {
+        const ups=run.filter(e=>e.stemUp).length;
+        const up=ups*2>=run.length;
+        for(const e of run){e.beam=run;e.stemUp=up;}
+      }
+      run=[];
+    };
+    for(const ev of evs) {
+      const beamable=ev.base==='eighth'||ev.base==='sixteenth';
+      if(!beamable){flush();continue;}
+      if(run.length) {
+        const prev=run[run.length-1];
+        const beat=Math.floor(prev.qOn+1e-6),beatNow=Math.floor(ev.qOn+1e-6);
+        const gap=ev.qOn-(prev.qOn+prev.durQ);
+        if(beat!==beatNow||gap>.26||ev.qOn-prev.qOn>1+1e-6)flush();
+      }
+      // provisional stem direction for the run vote
+      ev.stemUp=defaultStemUp(ev);
+      run.push(ev);
+    }
+    flush();
+  }
+  for(const ev of L.events)if(!ev.beam)ev.stemUp=defaultStemUp(ev);
+}
+function defaultStemUp(ev) {
+  const mid=ev.hand==='rh'?34:26; // B4 (treble middle line) / D3 (bass middle line)
+  let sum=0;
+  for(const n of ev.notes)sum+=n.dia;
+  const avg=sum/ev.notes.length;
+  return avg<mid;
+}
+
+// ---------- Sheet Music drawing ----------
+const SHEET_INK='#1e293b',SHEET_BLUE='#2563eb',SHEET_GREEN='#15803d',SHEET_GREY='#a3adbd';
+const SHEET_FONT='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif';
+let sheetStatic=null,sheetStaticKey='';
+const sheetGeom={sp:10,top:0,trebleBottom:0,bassBottom:0,playX:0,left:0,headerRight:0,ppq:0,panelTop:0,panelBottom:0};
+
+function sheetNoteColor(it) {
+  const n=it.note;
+  if(state.waitingNotes.includes(n))return state.waitSatisfied.has(n.id)?SHEET_GREEN:SHEET_BLUE;
+  const mode=handMode(n);
+  if(mode==='mute')return n.time<state.currentTime-1e-6?SHEET_GREY:SHEET_INK;
+  if(sheetSkippedIds.has(n.id))return SHEET_GREY;
+  if(state.triggeredNoteIds.has(n.id)&&n.time<=state.currentTime+1e-6)return SHEET_GREEN;
+  if(n.time<state.currentTime-.05&&!state.triggeredNoteIds.has(n.id))return SHEET_GREY;
+  return SHEET_INK;
+}
+function sheetVerticalExtent() {
+  // Returns the highest and lowest ink positions in staff spaces, relative to the treble bottom line (positive = down).
+  if(scoreDirty||!scoreLayout)buildScoreLayout();
+  let above=-7.6,below=15.2; // default: space above treble staff and below bass staff (bass bottom is +10)
+  for(const ev of scoreLayout.events) {
+    for(const n of ev.notes) {
+      const rel=ev.hand==='rh'?-(n.dia-30)/2:10-(n.dia-18)/2;
+      above=Math.min(above,rel-1.2);
+      below=Math.max(below,rel+1.2);
+      if(state.fingerNumbers) {
+        if(ev.hand==='rh')above=Math.min(above,rel-1.3-ev.notes.length*1.25);
+        else below=Math.max(below,rel+1.3+ev.notes.length*1.25);
+      }
+      // Stems extend about 3.3 spaces beyond the notehead.
+      if(ev.stemUp)above=Math.min(above,rel-3.6);else below=Math.max(below,rel+3.6);
+    }
+  }
+  // Keep the clef extents too.
+  above=Math.min(above,-7.2);
+  below=Math.max(below,14.2);
+  return {above,below};
+}
+function computeSheetGeom() {
+  const w=stageW,h=stageH;
+  const g=sheetGeom;
+  // Staff space sized so both staves plus ledger lines and finger numbers fit the stage.
+  let sp=clamp(Math.min(h/20,w/72),6,20);
+  // Vertical extent needed, in staff spaces relative to the treble bottom line.
+  const ext=sheetVerticalExtent();
+  const avail=h-8-30; // panel padding plus room for the wait banner area
+  if((ext.below-ext.above)*sp>avail)sp=Math.max(5,avail/(ext.below-ext.above));
+  g.sp=sp;
+  const topLimit=34,bottomLimit=h-10;
+  let trebleBottom=topLimit-ext.above*sp;
+  const lowest=trebleBottom+ext.below*sp;
+  if(lowest<bottomLimit)trebleBottom+=Math.min(bottomLimit-lowest,(bottomLimit-topLimit-(ext.below-ext.above)*sp)/2+Math.max(0,lowest<bottomLimit?0:0));
+  // Centre the used range when there is spare room.
+  const used=(ext.below-ext.above)*sp;
+  trebleBottom=topLimit-ext.above*sp+Math.max(0,(bottomLimit-topLimit-used)/2);
+  g.top=trebleBottom-8*sp;
+  g.trebleBottom=trebleBottom;
+  g.bassBottom=trebleBottom+10*sp;
+  g.panelTop=4;g.panelBottom=h-4;
+  g.left=10;
+  g.headerRight=g.left+sp*9.2;
+  g.playX=Math.max(g.headerRight+sp*5,w*.20);
+  g.ppq=Math.max(sp*7.2,Math.min(w*.13,150));
+  return g;
+}
+function staffY(hand,dia) {
+  const g=sheetGeom;
+  // Treble bottom line E4 = diatonic 30; bass bottom line G2 = diatonic 18.
+  return hand==='rh'?g.trebleBottom-(dia-30)*g.sp/2:g.bassBottom-(dia-18)*g.sp/2;
+}
+function currentQuarter(L) {
+  const timing=state.timing||defaultTiming(120,4,4);
+  return secToTimingTick(timing,state.currentTime-state.timeShift)/(timing.ppq||480);
+}
+function buildSheetStatic() {
+  const key=stageW+'x'+stageH+'@'+stageDpr+':'+scoreLayoutStamp+':'+state.fingerNumbers+':'+(scoreLayout?scoreLayout.sigs.map(s=>s.numerator+'/'+s.denominator).join(','):'');
+  if(sheetStatic&&sheetStaticKey===key)return;
+  sheetStaticKey=key;
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.floor(stageW*stageDpr));c.height=Math.max(1,Math.floor(stageH*stageDpr));
+  const x=c.getContext('2d');
+  x.setTransform(stageDpr,0,0,stageDpr,0,0);
+  const g=computeSheetGeom(),sp=g.sp,w=stageW;
+  // Light paper panel.
+  x.fillStyle='#f6f3ea';
+  roundedPathOn(x,6,g.panelTop,w-12,g.panelBottom-g.panelTop,14);x.fill();
+  x.strokeStyle='rgba(148,163,184,.45)';x.lineWidth=1;x.stroke();
+  // Staff lines.
+  x.strokeStyle='#475569';x.lineWidth=Math.max(1,sp*.09);
+  for(const bottom of [g.trebleBottom,g.bassBottom]) {
+    for(let i=0;i<5;i++) {
+      const y=Math.round(bottom-i*sp)+.5;
+      x.beginPath();x.moveTo(g.left+4,y);x.lineTo(w-12,y);x.stroke();
+    }
+  }
+  // Brace.
+  const bt=g.trebleBottom-4*sp,bb=g.bassBottom,bx=g.left+sp*.9,mid=(bt+bb)/2;
+  x.strokeStyle=SHEET_INK;x.lineWidth=Math.max(1.5,sp*.22);
+  x.beginPath();
+  x.moveTo(bx+sp*.55,bt);
+  x.bezierCurveTo(bx-sp*.2,bt+sp*.6,bx+sp*.5,mid-sp*1.2,bx-sp*.35,mid);
+  x.bezierCurveTo(bx+sp*.5,mid+sp*1.2,bx-sp*.2,bb-sp*.6,bx+sp*.55,bb);
+  x.stroke();
+  // Clefs drawn as vector paths so they look the same on every device (no music font needed).
+  drawTrebleClef(x,g.left+sp*1.7,g.trebleBottom-sp);
+  drawBassClef(x,g.left+sp*1.7,g.bassBottom-3*sp);
+  sheetStatic=c;
+}
+function drawTrebleClef(c,cx,gY) {
+  // cx: left edge of the clef, gY: the G line (second line of the treble staff). Coordinates in staff spaces.
+  const sp=sheetGeom.sp;
+  const P=(a,b)=>[cx+a*sp,gY+b*sp];
+  c.save();c.strokeStyle=SHEET_INK;c.lineCap='round';c.lineJoin='round';c.lineWidth=sp*.2;
+  c.beginPath();
+  c.moveTo(...P(0.95,-3.55));
+  c.bezierCurveTo(...P(1.25,-3.95),...P(0.55,-4.05),...P(0.62,-3.45));
+  c.bezierCurveTo(...P(0.70,-2.6),...P(0.95,-1.6),...P(1.05,-0.4));
+  c.bezierCurveTo(...P(1.18,1.0),...P(1.25,2.2),...P(1.05,3.15));
+  c.bezierCurveTo(...P(0.90,3.85),...P(0.25,3.95),...P(0.18,3.35));
+  c.bezierCurveTo(...P(0.12,2.85),...P(0.62,2.70),...P(0.72,3.15));
+  c.stroke();
+  c.beginPath();
+  c.moveTo(...P(1.02,-0.55));
+  c.bezierCurveTo(...P(0.35,-0.95),...P(-0.05,-0.25),...P(0.05,0.45));
+  c.bezierCurveTo(...P(0.15,1.15),...P(0.95,1.35),...P(1.45,0.85));
+  c.bezierCurveTo(...P(1.95,0.35),...P(1.75,-0.55),...P(1.15,-0.75));
+  c.bezierCurveTo(...P(0.55,-0.95),...P(0.35,-0.15),...P(0.62,0.35));
+  c.bezierCurveTo(...P(0.85,0.75),...P(1.35,0.55),...P(1.22,0.15));
+  c.stroke();
+  c.beginPath();
+  c.moveTo(...P(0.95,-3.55));
+  c.bezierCurveTo(...P(1.75,-3.2),...P(2.05,-2.0),...P(1.75,-1.15));
+  c.bezierCurveTo(...P(1.62,-0.75),...P(1.45,-0.55),...P(1.15,-0.75));
+  c.stroke();
+  c.restore();
+}
+function drawBassClef(c,cx,fY) {
+  // cx: left edge of the clef, fY: the F line (second line from the top of the bass staff).
+  const sp=sheetGeom.sp;
+  const P=(a,b)=>[cx+a*sp,fY+b*sp];
+  c.save();c.strokeStyle=SHEET_INK;c.fillStyle=SHEET_INK;c.lineCap='round';
+  c.beginPath();c.arc(...P(0.28,0),sp*.2,0,Math.PI*2);c.fill();
+  c.lineWidth=sp*.26;
+  c.beginPath();
+  c.moveTo(...P(0.55,-0.35));
+  c.bezierCurveTo(...P(0.75,-0.95),...P(1.75,-0.9),...P(1.95,0.05));
+  c.bezierCurveTo(...P(2.15,1.05),...P(1.45,2.05),...P(0.35,2.45));
+  c.stroke();
+  for(const dy of [-0.5,0.5]){c.beginPath();c.arc(...P(2.45,dy),sp*.17,0,Math.PI*2);c.fill();}
+  c.restore();
+}
+function roundedPathOn(x,px,py,pw,ph,r) {
+  r=Math.max(0,Math.min(r,pw/2,ph/2));
+  x.beginPath();
+  x.moveTo(px+r,py);x.lineTo(px+pw-r,py);x.quadraticCurveTo(px+pw,py,px+pw,py+r);
+  x.lineTo(px+pw,py+ph-r);x.quadraticCurveTo(px+pw,py+ph,px+pw-r,py+ph);
+  x.lineTo(px+r,py+ph);x.quadraticCurveTo(px,py+ph,px,py+ph-r);
+  x.lineTo(px,py+r);x.quadraticCurveTo(px,py,px+r,py);x.closePath();
+}
+function drawTimeSignature(x,sig,cx) {
+  const g=sheetGeom,sp=g.sp;
+  x.fillStyle=SHEET_INK;x.textAlign='center';x.textBaseline='middle';
+  x.font='700 '+(sp*2.05)+'px "Times New Roman",Georgia,serif';
+  for(const bottom of [g.trebleBottom,g.bassBottom]) {
+    x.fillText(String(sig.numerator),cx,bottom-3*sp);
+    x.fillText(String(sig.denominator),cx,bottom-sp);
+  }
+}
+function drawLedger(x,hand,dia,cx,color) {
+  const sp=sheetGeom.sp;
+  const bottomDia=hand==='rh'?30:18,topDia=bottomDia+8;
+  x.strokeStyle=color;x.lineWidth=Math.max(1,sp*.1);
+  const half=sp*.95;
+  if(dia<=bottomDia-2) {
+    for(let d=bottomDia-2;d>=dia;d-=2){const y=Math.round(staffY(hand,d))+.5;x.beginPath();x.moveTo(cx-half,y);x.lineTo(cx+half,y);x.stroke();}
+  } else if(dia>=topDia+2) {
+    for(let d=topDia+2;d<=dia;d+=2){const y=Math.round(staffY(hand,d))+.5;x.beginPath();x.moveTo(cx-half,y);x.lineTo(cx+half,y);x.stroke();}
+  }
+}
+function drawNotehead(x,cx,cy,base,color) {
+  const sp=sheetGeom.sp;
+  x.save();
+  x.translate(cx,cy);x.rotate(-.35);
+  x.beginPath();x.ellipse(0,0,sp*.66,sp*.48,0,0,Math.PI*2);
+  if(base==='whole'||base==='half') {
+    x.fillStyle='#f6f3ea';x.fill();
+    x.lineWidth=Math.max(1.4,sp*.2);x.strokeStyle=color;x.stroke();
+    if(base==='whole'){x.beginPath();x.ellipse(0,0,sp*.3,sp*.46,0,0,Math.PI*2);x.fillStyle=color;x.fill();}
+  } else {x.fillStyle=color;x.fill();}
+  x.restore();
+}
+function drawSheet() {
+  if(!ctx2d)return;
+  if(scoreDirty||!scoreLayout)buildScoreLayout();
+  const L=scoreLayout,g=computeSheetGeom();
+  buildSheetStatic();
+  const x=ctx2d,w=stageW,h=stageH,sp=g.sp;
+  x.clearRect(0,0,w,h);
+  x.drawImage(sheetStatic,0,0,w,h);
+  const qNow=currentQuarter(L);
+  const X=q=>g.playX+(q-qNow)*g.ppq;
+  const clipLeft=g.headerRight;
+
+  x.save();
+  x.beginPath();x.rect(clipLeft,0,w-clipLeft-8,h);x.clip();
+
+  // Bar lines and bar numbers.
+  x.textAlign='left';x.textBaseline='alphabetic';
+  for(const b of L.bars) {
+    const bx=X(b.q);
+    if(bx<clipLeft-2)continue;
+    if(bx>w)break;
+    x.strokeStyle=b.final?'#334155':'#64748b';x.lineWidth=b.final?2.4:1.2;
+    x.beginPath();x.moveTo(Math.round(bx)+.5,g.trebleBottom-4*sp);x.lineTo(Math.round(bx)+.5,g.bassBottom);x.stroke();
+    if(!b.final) {
+      x.fillStyle='#64748b';x.font='600 '+Math.max(9,sp*.95)+'px '+SHEET_FONT;
+      x.fillText(String(b.bar),bx+4,g.trebleBottom-4*sp-sp*.45);
+    }
+  }
+  // Time signature changes (scrolling), plus the opening signature if the first bar starts left of the header.
+  for(let i=1;i<L.sigs.length;i++) {
+    const sx=X(L.sigs[i].q);
+    if(sx>clipLeft&&sx<w)drawTimeSignature(x,L.sigs[i],sx+sp*1.4);
+  }
+
+  // Visible events.
+  const qLeft=qNow+(clipLeft-g.playX)/g.ppq-1.5,qRight=qNow+(w-g.playX)/g.ppq+1;
+  const evs=L.events;
+  let lo=0,hi=evs.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(evs[mid].qOn<qLeft)lo=mid+1;else hi=mid;}
+  const drawnBeams=new Set();
+  for(let i=lo;i<evs.length;i++) {
+    const ev=evs[i];
+    if(ev.qOn>qRight)break;
+    drawSheetEvent(x,ev,X,drawnBeams);
+  }
+  x.restore();
+
+  // Fixed header cover: hides notes that scrolled past the clefs, then redraws clefs area.
+  x.save();
+  x.beginPath();x.rect(7,g.panelTop+1,clipLeft-7,g.panelBottom-g.panelTop-2);x.clip();
+  x.drawImage(sheetStatic,0,0,w,h);
+  x.restore();
+  // Opening time signature stays in the header.
+  drawTimeSignature(x,L.sigs[0],g.left+sp*7.6);
+
+  // Playhead line.
+  const px=Math.round(g.playX)+.5;
+  x.strokeStyle='rgba(37,99,235,.85)';x.lineWidth=2.5;
+  x.beginPath();x.moveTo(px,g.panelTop+8);x.lineTo(px,g.panelBottom-8);x.stroke();
+  x.fillStyle='#2563eb';
+  x.beginPath();x.moveTo(px-7,g.panelTop+6);x.lineTo(px+7,g.panelTop+6);x.lineTo(px,g.panelTop+15);x.closePath();x.fill();
+}
+function drawSheetEvent(x,ev,X,drawnBeams) {
+  const g=sheetGeom,sp=g.sp,hand=ev.hand;
+  const cx0=X(ev.qOn);
+  const colors=ev.notes.map(sheetNoteColor);
+  // Ledger lines and noteheads.
+  ev.notes.forEach((it,i)=>{
+    const cx=cx0+(it.dx?sp*1.15:0),cy=staffY(hand,it.dia),color=colors[i];
+    const mode=handMode(it.note);
+    x.globalAlpha=mode==='mute'?.45:1;
+    drawLedger(x,hand,it.dia,cx,color);
+    if(it.sharp) {
+      x.fillStyle=color;x.font=(sp*2.3)+'px "Apple Symbols","Segoe UI Symbol","DejaVu Sans",serif';
+      x.textAlign='center';x.textBaseline='middle';
+      x.fillText('\u266F',cx-sp*1.35-(i>0&&ev.notes[i-1].sharp&&it.dia-ev.notes[i-1].dia<=2?sp*.9:0),cy);
+    }
+    drawNotehead(x,cx,cy,ev.base,color);
+    if(it.dots) {
+      const onLine=it.dia%2===0;
+      x.fillStyle=color;
+      for(let d=0;d<it.dots;d++){x.beginPath();x.arc(cx+sp*1.05+d*sp*.5,staffY(hand,it.dia+(onLine?1:0)),sp*.17,0,Math.PI*2);x.fill();}
+    }
+    if(state.sheetNoteNames&&sp>=8) {
+      const label=NOTE_NAMES[it.midi%12].replace('#','♯');
+      const open=ev.base==='half'||ev.base==='whole';
+      x.fillStyle=open?color:'#ffffff';
+      x.font='800 '+(label.length>1?sp*.62:sp*.78)+'px '+SHEET_FONT;
+      x.textAlign='center';x.textBaseline='middle';
+      // Chord tones sit close together, so their names go to the left of each notehead instead of inside.
+      if(ev.notes.length>1){x.textAlign='right';x.fillStyle=color;x.font='700 '+sp*.8+'px '+SHEET_FONT;x.fillText(label,cx-(it.sharp?sp*2.1:sp*.95),cy);}
+      else x.fillText(label,cx,cy+sp*.03);
+    }
+    x.globalAlpha=1;
+  });
+  // Stems, flags, beams.
+  if(ev.base!=='whole') {
+    const up=ev.stemUp;
+    const sx=up?cx0+sp*.6+(ev.notes[ev.notes.length-1].dx?sp*1.15:0):cx0-sp*.6;
+    const dias=ev.notes.map(n=>n.dia);
+    const topDia=Math.max(...dias),botDia=Math.min(...dias);
+    const startY=up?staffY(hand,botDia):staffY(hand,topDia);
+    let endY=up?staffY(hand,topDia)-3.3*sp:staffY(hand,botDia)+3.3*sp;
+    const stemColor=colors[0];
+    if(ev.beam) {
+      if(!drawnBeams.has(ev.beam)) {
+        drawnBeams.add(ev.beam);
+        drawBeamGroup(x,ev.beam,X);
+      }
+    } else {
+      x.globalAlpha=handMode(ev.notes[0].note)==='mute'?.45:1;
+      x.strokeStyle=stemColor;x.lineWidth=Math.max(1.2,sp*.13);
+      x.beginPath();x.moveTo(sx,startY);x.lineTo(sx,endY);x.stroke();
+      const flags=ev.base==='eighth'?1:ev.base==='sixteenth'?2:0;
+      x.fillStyle=stemColor;
+      for(let f=0;f<flags;f++) {
+        const fy=endY+(up?1:-1)*f*sp*.8;
+        x.beginPath();x.moveTo(sx,fy);
+        if(up)x.bezierCurveTo(sx+sp*1.1,fy+sp*.6,sx+sp*1.2,fy+sp*1.5,sx+sp*.55,fy+sp*2.6);
+        else x.bezierCurveTo(sx+sp*1.1,fy-sp*.6,sx+sp*1.2,fy-sp*1.5,sx+sp*.55,fy-sp*2.6);
+        x.bezierCurveTo(sx+sp*.95,fy+(up?sp*1.5:-sp*1.5),sx+sp*.6,fy+(up?sp*.9:-sp*.9),sx,fy+(up?sp*.55:-sp*.55));
+        x.closePath();x.fill();
+      }
+      x.globalAlpha=1;
+    }
+  }
+  // Finger numbers: above RH, below LH, outside the staff and ledger lines.
+  if(state.fingerNumbers) {
+    x.font='700 '+Math.max(9,sp*1.15)+'px '+SHEET_FONT;x.textAlign='center';x.textBaseline='middle';
+    const dias=ev.notes.map(n=>n.dia);
+    ev.notes.forEach((it,i)=>{
+      if(!it.finger)return;
+      const cx=cx0+(it.dx?sp*1.15:0);
+      let y;
+      if(hand==='rh') {
+        const top=Math.max(g.trebleBottom-9*sp,staffY(hand,Math.max(...dias))-sp*1.3);
+        y=top-(ev.notes.length-1-i)*sp*1.25;
+      } else {
+        const bot=Math.min(g.bassBottom+5*sp,staffY(hand,Math.min(...dias))+sp*1.3);
+        y=bot+i*sp*1.25;
+      }
+      x.fillStyle=colors[i]===SHEET_INK?'#334155':colors[i];
+      x.fillText(String(it.finger),cx,y);
+    });
+  }
+}
+function drawBeamGroup(x,group,X) {
+  const g=sheetGeom,sp=g.sp,hand=group[0].hand,up=group[0].stemUp;
+  const info=group.map(ev=>{
+    const cx0=X(ev.qOn);
+    const sx=up?cx0+sp*.6+(ev.notes[ev.notes.length-1].dx?sp*1.15:0):cx0-sp*.6;
+    const dias=ev.notes.map(n=>n.dia);
+    return {ev,sx,startY:up?staffY(hand,Math.min(...dias)):staffY(hand,Math.max(...dias)),
+      tipY:up?staffY(hand,Math.max(...dias))-3.3*sp:staffY(hand,Math.min(...dias))+3.3*sp,color:sheetNoteColor(ev.notes[0])};
+  });
+  // Flat beam at the most extreme tip.
+  let beamY=info[0].tipY;
+  for(const a of info)beamY=up?Math.min(beamY,a.tipY):Math.max(beamY,a.tipY);
+  x.globalAlpha=handMode(group[0].notes[0].note)==='mute'?.45:1;
+  for(const a of info) {
+    x.strokeStyle=a.color;x.lineWidth=Math.max(1.2,sp*.13);
+    x.beginPath();x.moveTo(a.sx,a.startY);x.lineTo(a.sx,beamY);x.stroke();
+  }
+  const first=info[0],last=info[info.length-1];
+  x.fillStyle=first.color;
+  const th=sp*.5;
+  x.fillRect(first.sx-(up?0:0),up?beamY:beamY-th,last.sx-first.sx+Math.max(1.2,sp*.13),th);
+  // Second beam for sixteenths.
+  for(let i=0;i<info.length;i++) {
+    const a=info[i];
+    if(a.ev.base!=='sixteenth')continue;
+    const y2=up?beamY+th+sp*.22:beamY-2*th-sp*.22;
+    let x1=a.sx,x2=a.sx;
+    const next=info[i+1],prev=info[i-1];
+    if(next&&next.ev.base==='sixteenth')x2=next.sx;
+    else if(prev&&prev.ev.base==='sixteenth')continue;
+    else if(next)x2=a.sx+sp*1.1;
+    else x1=a.sx-sp*1.1;
+    x.fillStyle=a.color;
+    x.fillRect(Math.min(x1,x2),y2,Math.abs(x2-x1)+Math.max(1.2,sp*.13),th);
+  }
+  x.globalAlpha=1;
+}
+
+// ---------- Keyboard learning labels ----------
+function keyboardLabelText(m) {
+  if(!state.keyboardNoteNames)return midiToName(m);
+  const pc=m%12;
+  if(BLACK_PCS.has(pc))return '';
+  return pc===0?'C'+(Math.floor(m/12)-1):NOTE_NAMES[pc];
+}
+function refreshKeyboardLabels() {
+  for(const [m,el] of keyEls) {
+    const t=keyboardLabelText(m);
+    if(el.childNodes.length===1&&el.firstChild.nodeType===3){if(el.firstChild.nodeValue!==t)el.firstChild.nodeValue=t;}
+    else if(!el.querySelector('.finger-num'))el.textContent=t;
+    else {
+      const txt=Array.from(el.childNodes).find(c=>c.nodeType===3);
+      if(txt)txt.nodeValue=t;else el.insertBefore(document.createTextNode(t),el.firstChild);
+    }
+  }
+  $('kbWrap').classList.toggle('show-kb-names',!!state.keyboardNoteNames);
+}
+let lastFingerKeySig='';
+function syncKeyboardFingers() {
+  if(!state.fingerNumbers) {
+    if(lastFingerKeySig!=='') {
+      for(const el of keyEls.values()){const f=el.querySelector('.finger-num');if(f)f.remove();}
+      lastFingerKeySig='';
+    }
+    return;
+  }
+  if(scoreDirty||!scoreLayout)buildScoreLayout();
+  const group=upcomingFingerGroup();
+  const sig=group.map(n=>n.id+':'+n.hand).join(',')+'|'+scoreLayoutStamp;
+  if(sig===lastFingerKeySig)return;
+  lastFingerKeySig=sig;
+  for(const el of keyEls.values()){const f=el.querySelector('.finger-num');if(f)f.remove();}
+  for(const n of group) {
+    const it=scoreLayout.byId.get(n.id),el=keyEls.get(n.midi);
+    if(!it||!el||!it.finger)continue;
+    const s=document.createElement('span');
+    s.className='finger-num '+(n.hand==='rh'?'rh':'lh');
+    s.textContent=String(it.finger);
+    el.appendChild(s);
+  }
+}
+let scoreLayoutStamp=0;
+function upcomingFingerGroup() {
+  if(state.waitingNotes.length)return state.waitingNotes;
+  const out=[];let t=null;
+  for(let i=0;i<state.notes.length;i++) {
+    const n=state.notes[i];
+    if(n.time<state.currentTime-1e-6)continue;
+    if(handMode(n)==='mute')continue;
+    if(t===null)t=n.time;
+    if(n.time>t+.035)break;
+    out.push(n);
+  }
+  return out;
+}
+function applyViewMode() {
+  $('stage').classList.toggle('sheet-view',state.viewMode==='sheet');
+  canvas.setAttribute('aria-label',state.viewMode==='sheet'?'Scrolling sheet music':'Falling piano notes');
+  if(state.viewMode==='sheet'&&state.editHands)state.editHands=false;
+}
+
 // ---------- Canvas ----------
 const canvas=$('falling'),ctx2d=canvas.getContext('2d');
 let stageW=1,stageH=1,stageDpr=1;
@@ -1469,7 +2247,7 @@ function resizeCanvas() {
   canvas.width=Math.max(1,Math.floor(stageW*stageDpr));
   canvas.height=Math.max(1,Math.floor(stageH*stageDpr));
   if(ctx2d)ctx2d.setTransform(stageDpr,0,0,stageDpr,0,0);
-  gradientCache.clear();
+  gradientCache.clear();sheetStatic=null;
 }
 function roundedPath(x,y,w,h,r) {
   r=Math.max(0,Math.min(r,w/2,h/2));
@@ -1604,7 +2382,7 @@ function seekTo(time) {
   for(const n of state.notes)if(n.time<time-1e-7)state.triggeredNoteIds.add(n.id);
   state.cursor=0;
   while(state.cursor<state.notes.length&&state.triggeredNoteIds.has(state.notes[state.cursor].id))state.cursor++;
-  clearWaiting();state.activeVisual.clear();
+  clearWaiting();state.activeVisual.clear();sheetSkippedIds.clear();
   state.lastMetroBeat=upperBeat(time)-1;
   updateTimeline();
 }
@@ -1664,6 +2442,7 @@ function assignHands() {
   $('splitHelp').textContent=state.splitByTrack
     ?(trackSplitAvailable?'The lowest-pitched track or channel is the left hand; the others are the right hand.':'This song has one track and one channel, so the pitch split is used.')
     :'Notes below the split point belong to the left hand.';
+  invalidateScore();
 }
 
 function loadNotes(notes,title='Demo Waltz') {
@@ -1828,6 +2607,7 @@ function checkWaitingInput(freshTouch=null) {
 }
 function skipWaitingNote() {
   if(!state.waitingNotes.length)return;
+  for(const n of state.waitingNotes)if(!state.waitSatisfied.has(n.id))sheetSkippedIds.add(n.id);
   completeWaiting(true);
   syncKeyHighlights();drawFalling();
 }
@@ -2005,7 +2785,7 @@ function tick(ts) {
     const meta=Math.round(bpm*state.tempo)+' BPM'+(sig?' · '+sig.numerator+'/'+sig.denominator:'')+' · '+state.notes.length+' notes';
     if($('songMeta').textContent!==meta)$('songMeta').textContent=meta;
   }
-  updateTimeline();updateWaitUI();drawFalling();syncKeyHighlights();
+  updateTimeline();updateWaitUI();if(state.viewMode==='sheet')drawSheet();else drawFalling();syncKeyHighlights();syncKeyboardFingers();
   requestAnimationFrame(tick);
 }
 
@@ -2016,7 +2796,9 @@ function savePreferences() {
       tempo:state.tempo,leadInSec:state.leadInSec,detectionMode:state.detectionMode,
       silent:state.silent,ducking:state.ducking,boost:state.boost,gate:state.gate,
       labels:state.labels,metronome:state.metronome,splitMidi:state.splitMidi,
-      splitByTrack:state.splitByTrack,rhMode:state.rhMode,lhMode:state.lhMode
+      splitByTrack:state.splitByTrack,rhMode:state.rhMode,lhMode:state.lhMode,
+      viewMode:state.viewMode,sheetNoteNames:state.sheetNoteNames,fingerNumbers:state.fingerNumbers,
+      keyboardNoteNames:state.keyboardNoteNames
     }));
   } catch(_){}
 }
@@ -2033,6 +2815,8 @@ function restorePreferences() {
     if(Number.isInteger(p.splitMidi))state.splitMidi=clamp(p.splitMidi,48,72);
     if(MODES.includes(p.rhMode))state.rhMode=p.rhMode;
     if(MODES.includes(p.lhMode))state.lhMode=p.lhMode;
+    if(p.viewMode==='falling'||p.viewMode==='sheet')state.viewMode=p.viewMode;
+    for(const k of ['sheetNoteNames','fingerNumbers','keyboardNoteNames'])if(typeof p[k]==='boolean')state[k]=p[k];
   } catch(_){}
 }
 function setSwitch(id,on){$(id).setAttribute('aria-checked',String(!!on));}
@@ -2060,6 +2844,11 @@ function syncSettings() {
   setSwitch('btnSilent',state.silent);setSwitch('btnDucking',state.ducking);
   setSwitch('btnMetro',state.metronome);setSwitch('btnLabels',state.labels);
   setSwitch('btnEditHands',state.editHands);
+  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===state.viewMode));
+  setSwitch('btnSheetNames',state.sheetNoteNames);setSwitch('btnFingers',state.fingerNumbers);
+  setSwitch('btnKeyboardNames',state.keyboardNoteNames);
+  $('btnEditHands').disabled=state.viewMode==='sheet';
+  $('kbWrap').classList.toggle('show-kb-names',!!state.keyboardNoteNames);
   $('editHandsBadge').hidden=!state.editHands;
   $('btnResetHands').disabled=state.handOverrides.size===0;
   $('kbWrap').classList.toggle('hide-labels',!state.labels);
@@ -2205,6 +2994,7 @@ function finishCanvasPointer(e,cancelled=false) {
   state.handOverrides.set(hit.id,nextHand);
   saveHandOverrides();
   syncSettings();drawFalling();syncKeyHighlights();
+  invalidateScore();
   showToast('Flipped '+midiToName(hit.midi)+' → '+nextHand.toUpperCase());
 }
 canvas.addEventListener('pointerup',e=>finishCanvasPointer(e,false));
@@ -2312,6 +3102,14 @@ $('btnMetro').onclick=()=>{
   changed();
 };
 $('btnLabels').onclick=()=>{state.labels=!state.labels;changed();};
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{
+  if(state.viewMode===b.dataset.view)return;
+  state.viewMode=b.dataset.view;
+  applyViewMode();changed();
+};
+$('btnSheetNames').onclick=()=>{state.sheetNoteNames=!state.sheetNoteNames;changed();};
+$('btnFingers').onclick=()=>{state.fingerNumbers=!state.fingerNumbers;changed();};
+$('btnKeyboardNames').onclick=()=>{state.keyboardNoteNames=!state.keyboardNoteNames;refreshKeyboardLabels();changed();};
 $('btnSetA').onclick=setLoopA;
 $('btnSetB').onclick=setLoopB;
 $('btnLoop').onclick=toggleLoop;
@@ -2372,6 +3170,7 @@ if(window.visualViewport)window.visualViewport.addEventListener('resize',resizeC
 if(window.ResizeObserver)new ResizeObserver(resizeCanvas).observe($('stage'));
 
 restorePreferences();
+applyViewMode();
 resizeCanvas();
 loadNotes(buildDemoWaltz(),'Demo Waltz');
 setPlaying(false);
